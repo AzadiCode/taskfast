@@ -67,13 +67,10 @@ def group_reacted(o, uid):
     return bool(db.reacts.find_one({"_id": f"{o['chat_id']}:{o['mid']}:{uid}", "on": True}))
 
 
-def take_spot(o, total):
-    """یک ظرفیت برمی‌دارد (اتمیک). برای ریکشن کانال: فقط اگر شمارش از پرداخت‌شده‌ها جلوتر باشد."""
-    q = {"_id": o["_id"], "status": "active", "left": {"$gt": 0}}
-    if o["mode"] == "count":
-        q["counted"] = {"$lt": total - o["base"]}
-    return db.orders.find_one_and_update(q, {"$inc": {"left": -1, "counted": 1}},
-                                         return_document=ReturnDocument.AFTER)
+def take_spot(o):
+    """یک ظرفیت برمی‌دارد (اتمیک). counted = شماره‌ی ترتیب همین ادعا؛ هر نفر شماره‌ی یکتا می‌گیرد."""
+    return db.orders.find_one_and_update({"_id": o["_id"], "status": "active", "left": {"$gt": 0}},
+                                         {"$inc": {"left": -1, "counted": 1}}, return_document=ReturnDocument.AFTER)
 
 
 def claim(cq, u, cid):
@@ -101,31 +98,70 @@ def claim(cq, u, cid):
         if not group_reacted(o, uid):
             return ans(cq, A_NO_REACT, True)
     else:
-        total = reaction_total(o)
-        if total is None:
-            return ans(cq, A_UNAVAIL, True)
+        total = reaction_total(o)                      # فقط برای مسیر سریع؛ نخواندنش مانع پرداخت نیست
 
     reward = TYPES[o["type"]]["reward"]
     rec = {"uid": uid, "cid": o["_id"], "reward": reward, "t": time.time()}
-    if o["mode"] != "count":                         # ریکشن کانال ناشناس است و بازبینی ندارد
-        rec["check_at"] = time.time() + HOLD_HOURS * 3600
     try:
         db.done.insert_one(rec)
     except DuplicateKeyError:
         return ans(cq, A_DUP, True)
-    after = take_spot(o, total)
+    after = take_spot(o)
     if not after:
         db.done.delete_one({"uid": uid, "cid": o["_id"]})
-        return ans(cq, A_NO_COUNT if o["mode"] == "count" else A_FULL, True)
+        return ans(cq, A_FULL, True)
 
-    u = db.users.find_one_and_update({"_id": uid}, {"$inc": {"coins": reward, "tasks": 1}},
-                                     return_document=ReturnDocument.AFTER)
-    ans(cq, A_PAID.format(reward=reward, coins=u["coins"]), True)    # اول جواب، بعد کارهای دیگر
+    wait = False
+    if o["mode"] == "count":
+        seq = after["counted"]
+        wait = total is None or total - o["base"] < seq    # شمارش هنوز به شماره‌ی من نرسیده → پرداخت با بررسی بعدی
+        if wait:
+            db.done.update_one({"_id": rec["_id"]}, {"$set": {"vseq": seq, "vcheck": time.time() + REACT_WINDOW, "tries": 0}})
+    else:
+        db.done.update_one({"_id": rec["_id"]}, {"$set": {"check_at": time.time() + HOLD_HOURS * 3600}})
+    inc = {"coins": reward}
+    inc.update({"hold": reward} if wait else {"tasks": 1})
+    u = db.users.find_one_and_update({"_id": uid}, {"$inc": inc}, return_document=ReturnDocument.AFTER)
+    ans(cq, (A_PAID_WAIT.format(reward=reward, m=max(1, round(REACT_WINDOW / 60))) if wait
+             else A_PAID.format(reward=reward, coins=u["coins"])), True)    # اول جواب، بعد کارهای دیگر
     if after["left"] == 0:
         db.orders.update_one({"_id": o["_id"], "left": 0, "status": "active"}, {"$set": {"status": "done"}})
         send(o["owner"], N_FULL.format(title=esc(o["title"])))
     refresh_card(o["_id"])
-    pay_referrer(u)
+    if not wait:
+        pay_referrer(u)
+
+
+def settle_counts():
+    """ریکشن‌های کانال: بعد از مهلت، ادعای شماره‌ی k فقط وقتی تأیید می‌شود که (شمارش فعلی − پایه) ≥ k باشد."""
+    cache = {}
+    for _ in range(50):
+        now = time.time()
+        rec = db.done.find_one_and_update({"vcheck": {"$lte": now}}, {"$set": {"vcheck": now + 300}})   # قفل نرم
+        if not rec:
+            break
+        o = db.orders.find_one({"_id": rec["cid"]})
+        if not o:
+            db.done.update_one({"_id": rec["_id"]}, {"$unset": {"vcheck": ""}})
+            continue
+        if o["_id"] not in cache:
+            cache[o["_id"]] = reaction_total(o)
+        total = cache[o["_id"]]
+        if total is None and rec.get("tries", 0) < 3:   # صفحه خوانده نشد: تا ۳ بار دوباره، بعد به نفع کاربر
+            db.done.update_one({"_id": rec["_id"]}, {"$set": {"vcheck": now + 30}, "$inc": {"tries": 1}})
+            continue
+        db.done.update_one({"_id": rec["_id"]}, {"$unset": {"vcheck": ""}})
+        if total is None or total - o["base"] >= rec["vseq"]:
+            u = db.users.find_one_and_update({"_id": rec["uid"]}, {"$inc": {"hold": -rec["reward"], "tasks": 1}},
+                                             return_document=ReturnDocument.AFTER)
+            pay_referrer(u)
+        else:
+            u = db.users.find_one_and_update({"_id": rec["uid"]},
+                                             {"$inc": {"coins": -rec["reward"], "hold": -rec["reward"], "strikes": 1}},
+                                             return_document=ReturnDocument.AFTER)
+            add_coins(o["owner"], TYPES[o["type"]]["cost"])     # صاحب سفارش ریکشنی نگرفته؛ هزینه‌اش برمی‌گردد
+            send(rec["uid"], N_REACT_FAIL.format(title=esc(o["title"]), reward=rec["reward"], s=u["strikes"],
+                                                 limit=STRIKE_LIMIT))
 
 
 def pay_referrer(u):
@@ -160,6 +196,7 @@ def recheck(rec):
 
 
 def tick():
+    settle_counts()
     for _ in range(30):
         rec = db.done.find_one_and_update({"check_at": {"$lte": time.time()}}, {"$unset": {"check_at": ""}})
         if not rec:

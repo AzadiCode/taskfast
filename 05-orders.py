@@ -43,10 +43,10 @@ def got_link(u, chat, text, st):
 
 def ask_qty(u, chat, st):
     cost = TYPES[st["type"]]["cost"]
-    mx = min(MAX_QTY, u["coins"] // cost)
+    mx = min(MAX_QTY, spendable(u) // cost)
     if mx < 1:
         set_state(u["_id"], None)
-        return send(chat, E_POOR.format(coins=u["coins"], cost=cost),
+        return send(chat, E_POOR.format(coins=spendable(u), cost=cost),
                     [earn_row() + [B(B_REF, "ref")]] + back_kb())
     st["step"] = "qty"
     set_state(u["_id"], st)
@@ -60,7 +60,7 @@ def set_qty(u, chat, mid, qty):
     if st.get("step") not in ("qty", "confirm"):
         return view(chat, mid, E_EXPIRED, menu_kb())
     cost = TYPES[st["type"]]["cost"]
-    mx = min(MAX_QTY, u["coins"] // cost)
+    mx = min(MAX_QTY, spendable(u) // cost)
     if not 1 <= qty <= mx:
         return send(chat, E_QTY.format(mx=mx))
     st.update(step="confirm", qty=qty)
@@ -85,7 +85,7 @@ def confirm(cq, u, chat, mid):
             ans(cq)
             return view(chat, mid, "شمارش ریکشن این پست خوانده نشد. یک ریکشن روی پست بزن و چند دقیقه بعد دوباره امتحان کن.",
                         back_kb())
-    if not db.users.find_one_and_update({"_id": uid, "coins": {"$gte": cost}}, {"$inc": {"coins": -cost}}):
+    if not spend(u, cost):
         return ans(cq, "سکه‌ت کافی نیست.", True)
     ans(cq)
     order["_id"] = db.orders.insert_one(order).inserted_id

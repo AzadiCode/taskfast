@@ -89,7 +89,7 @@ def home():
 
 def worker():
     while True:
-        time.sleep(60)
+        time.sleep(10)
         try:
             tick()
         except Exception:

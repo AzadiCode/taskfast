@@ -31,6 +31,7 @@ STRIKE_LIMIT = int(env("STRIKE_LIMIT", "3"))
 DAILY_TASKS = int(env("DAILY_TASKS", "60"))
 MAX_QTY = int(env("MAX_QTY", "500"))
 MAX_ACTIVE = int(env("MAX_ACTIVE", "10"))
+REACT_WINDOW = int(env("REACT_WINDOW", "120"))          # ثانیه: مهلت دیده‌شدن ریکشن کانال
 
 HOOK_SECRET = hashlib.sha256(("hook" + BOT_TOKEN).encode()).hexdigest()[:32]
 
@@ -122,7 +123,7 @@ def get_user(u):
     doc = db.users.find_one({"_id": uid})
     if doc:
         return doc
-    doc = {"_id": uid, "name": (u.get("first_name") or "دوست")[:30], "coins": START_COINS,
+    doc = {"_id": uid, "name": (u.get("first_name") or "دوست")[:30], "coins": START_COINS, "hold": 0,
            "strikes": 0, "tasks": 0, "refs": 0, "joined": time.time()}
     try:
         db.users.insert_one(dict(doc))
@@ -136,6 +137,17 @@ def add_coins(uid, n):
     db.users.update_one({"_id": uid}, {"$inc": {"coins": n}})
 
 
+def spendable(u):
+    return max(0, u["coins"] - u.get("hold", 0))      # سکه‌ی در انتظار تأیید خرج نمی‌شود
+
+
+def spend(u, n):
+    """برداشت اتمیک فقط از سکه‌ی قابل خرج."""
+    h = u.get("hold", 0)
+    return bool(db.users.find_one_and_update({"_id": u["_id"], "hold": h, "coins": {"$gte": n + h}},
+                                             {"$inc": {"coins": -n}}))
+
+
 def set_state(uid, state):
     db.users.update_one({"_id": uid}, {"$set": {"state": state}})
 
@@ -143,5 +155,6 @@ def set_state(uid, state):
 def init_db():
     db.done.create_index([("uid", 1), ("cid", 1)], unique=True)
     db.done.create_index([("check_at", 1)])
+    db.done.create_index([("vcheck", 1)])
     db.done.create_index([("uid", 1), ("t", 1)])
     db.orders.create_index([("owner", 1), ("status", 1)])
