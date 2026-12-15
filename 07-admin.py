@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 # 07-admin.py — دستورهای مدیر
 ADMIN_HELP = ("<b>مدیریت</b>\n/stats آمار\n/give ID تعداد\n/ban ID\n/unban ID\n"
-              "/check لینک‌پست (تست خواندن ریکشن)\n/send — ریپلای روی یک پیام = ارسال همگانی")
+              "/check لینک‌پست (خواندن ریکشن از هر دو صفحه)\n/send — ریپلای روی یک پیام = ارسال همگانی")
 
 
 def broadcast(admin, from_chat, mid):
@@ -29,8 +29,9 @@ def admin_command(chat, text, msg):
         send(chat, "✅")
     elif cmd == "/check" and args and POST_RE.match(args[0]):
         m = POST_RE.match(args[0])
-        n = reaction_total({"uname": m[1], "mid": int(m[2]), "chat_id": 0})
-        send(chat, "❌ خوانده نشد" if n is None else f"✅ جمع ریکشن: {n}")
+        t0 = time.time()
+        e, p = reaction_sources({"uname": m[1], "mid": int(m[2]), "chat_id": 0, "uname": m[1]})
+        send(chat, f"embed: {e}\npreview: {p}\n⏱ {time.time() - t0:.1f}s")
     elif cmd == "/send" and msg.get("reply_to_message"):
         threading.Thread(target=broadcast, args=(chat, chat, msg["reply_to_message"]["message_id"]), daemon=True).start()
         send(chat, "در حال ارسال…")

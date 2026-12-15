@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 # 04-tasks.py — دریافت سکه، تأیید عضویت/ریکشن، بازبینی
+from concurrent.futures import ThreadPoolExecutor
 _SPAN = re.compile(r'<span class="tgme_reaction(?:\s[^"]*)?">(.*?)</span>', re.S)
 _NUM = re.compile(r"(\d+(?:\.\d+)?)([KM]?)$")
 
@@ -24,16 +25,31 @@ def parse_reactions(page, uname, mid):
     return total
 
 
+def _read(url, uname, mid):
+    try:
+        r = _http.get(url, timeout=5, headers={"User-Agent": "Mozilla/5.0", "Cache-Control": "no-cache", "Pragma": "no-cache"})
+        return parse_reactions(r.text, uname, mid)
+    except Exception as e:
+        log.warning("read post: %s", type(e).__name__)
+        return None
+
+
+def reaction_sources(o):
+    """هر دو صفحه‌ی عمومی را همزمان و با پارامتر ضدکش می‌خواند. خروجی: (embed, preview)."""
+    ts = int(time.time() * 1000)
+    urls = (f"{link_of(o)}?embed=1&mode=tme&_={ts}",
+            f"https://t.me/s/{o['uname']}?before={int(o['mid']) + 1}&_={ts}")
+    with ThreadPoolExecutor(2) as ex:
+        return tuple(ex.map(lambda u: _read(u, o["uname"], o["mid"]), urls))
+
+
 def reaction_total(o):
-    """شمارش زنده از صفحه‌ی عمومی؛ اگر نشد، آخرین عددی که تلگرام فرستاده."""
-    for url in (f"{link_of(o)}?embed=1&mode=tme", f"https://t.me/s/{o['uname']}/{o['mid']}"):
-        try:
-            r = _http.get(url, timeout=5, headers={"User-Agent": "Mozilla/5.0"})
-            n = parse_reactions(r.text, o["uname"], o["mid"])
-            if n is not None:
-                return n
-        except Exception as e:
-            log.warning("read post: %s", type(e).__name__)
+    """بزرگ‌ترین عدد از دو صفحه (کش‌شده‌ترین کمتر است)؛ اگر هیچ‌کدام نشد، آخرین عدد تلگرام."""
+    e, p = reaction_sources(o)
+    log.info("reactions %s/%s embed=%s preview=%s", o["uname"], o["mid"], e, p)
+    got = [x for x in (e, p) if x is not None]
+    if got:
+        return max(got)
     d = db.posts.find_one({"_id": f"{o['chat_id']}:{o['mid']}"})
     return d["total"] if d else None
 
