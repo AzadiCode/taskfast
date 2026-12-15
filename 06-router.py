@@ -95,9 +95,21 @@ def kick():
         threading.Thread(target=tick, daemon=True).start()
 
 
+_bg = {"pid": None}
+
+
+@app.before_request
+def ensure_worker():
+    """ترد پس‌زمینه باید داخل پروسه‌ی کارگرِ خودِ gunicorn شروع شود (ترد پروسه‌ی مادر بعد از fork نمی‌ماند).
+    سلامت‌سنجی Render هر چند ثانیه به / می‌زند، پس بلافاصله بعد از بالا آمدن راه می‌افتد."""
+    if _bg["pid"] != os.getpid():
+        _bg["pid"] = os.getpid()
+        threading.Thread(target=worker, daemon=True).start()
+
+
 def worker():
     while True:
-        time.sleep(10)
+        time.sleep(5)
         try:
             tick()
         except Exception:
@@ -109,4 +121,3 @@ def boot():
     tg("setWebhook", url=BASE_URL + "/hook", secret_token=HOOK_SECRET,
        allowed_updates=["message", "callback_query", "message_reaction", "message_reaction_count"])
     tg("setMyCommands", commands=[{"command": "start", "description": "منوی اصلی"}])
-    threading.Thread(target=worker, daemon=True).start()
