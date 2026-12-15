@@ -7,7 +7,7 @@ NAMES = {"join": "👥 عضو", "react": "❤️ ریکشن"}
 B_EARN, B_ORDER, B_MINE, B_REF, B_HELP = "💰 کسب سکه", "🚀 ثبت سفارش", "📦 سفارش‌ها", "👥 دعوت", "❓ راهنما"
 B_BACK, B_CANCEL = "→ بازگشت", "✕ انصراف"
 
-MENU = "سلام {name} 👋\n💰 موجودی: <b>{coins}</b> سکه{hold}"
+MENU = "<b>✦ عضو بگیر · ریکشن بگیر</b>\n⚡ رایگان و سریع\n\nسلام {name} 👋\n💰 موجودی: <b>{coins}</b> سکه{hold}"
 HOLD_LINE = "\n⏳ در انتظار تأیید: <b>{hold}</b>"
 
 HELP = ("<b>❓ راهنما</b>\n\n"
