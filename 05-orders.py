@@ -47,7 +47,7 @@ def ask_qty(u, chat, st):
     if mx < 1:
         set_state(u["_id"], None)
         return send(chat, E_POOR.format(coins=u["coins"], cost=cost),
-                    [[U(B_EARN, channel_url(), "success"), B(B_REF, "ref")]] + back_kb())
+                    [earn_row() + [B(B_REF, "ref")]] + back_kb())
     st["step"] = "qty"
     set_state(u["_id"], st)
     opts = sorted({n for n in (5, 10, 25, 50) if n < mx} | {mx})[-4:]
@@ -93,7 +93,7 @@ def confirm(cq, u, chat, mid):
         db.orders.delete_one({"_id": order["_id"]})
         add_coins(uid, cost)
         return view(chat, mid, E_PUBLISH, back_kb())
-    view(chat, mid, PUBLISHED, [[U("👁 دیدن در کانال", channel_url(), "primary")], [B(B_MINE, "my"), B(B_BACK, "home")]])
+    view(chat, mid, PUBLISHED, ([[U("👁 دیدن در کانال", channel_url(), "primary")]] if channel_url() else []) + [[B(B_MINE, "my"), B(B_BACK, "home")]])
 
 
 def my_orders(uid, chat, mid):

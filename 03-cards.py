@@ -1,7 +1,17 @@
 # -*- coding: utf-8 -*-
 # 03-cards.py — کیبوردها و کارت تسک در کانال
 def channel_url():
-    return env("TASKS_CHANNEL_URL") or "https://t.me/" + CHANNEL.lstrip("@")
+    """لینک کانال تسک‌ها؛ @name، t.me/name و https://… هر سه قبول است. خالی = لینک معتبر نیست."""
+    v = (env("TASKS_CHANNEL_URL") or CHANNEL).strip()
+    if v.startswith("http"):
+        return v
+    v = re.sub(r"^(?:t\.me|telegram\.me)/", "", v).lstrip("@")
+    return "https://t.me/" + v if re.fullmatch(r"[A-Za-z]\w{3,31}", v) else ""
+
+
+def earn_row():
+    """دکمه‌ی «کسب سکه»؛ اگر لینک کانال معتبر نباشد دکمه نمایش داده نمی‌شود (پیام هیچ‌وقت رد نمی‌شود)."""
+    return [U(B_EARN, channel_url(), "success")] if channel_url() else []
 
 
 def deep(arg):
@@ -17,7 +27,7 @@ def menu_text(u):
 
 
 def menu_kb():
-    return [[U(B_EARN, channel_url(), "success"), B(B_ORDER, "new", "primary")],
+    return [earn_row() + [B(B_ORDER, "new", "primary")],
             [B(B_MINE, "my"), B(B_REF, "ref")],
             [B(B_HELP, "help")]]
 
