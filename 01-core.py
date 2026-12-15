@@ -14,9 +14,9 @@ def env(name, default=""):
 
 
 BOT_TOKEN = os.environ["BOT_TOKEN"]
-BASE_URL = os.environ["BASE_URL"].rstrip("/")
-MONGO_URI = os.environ["MONGO_URI"]
-CHANNEL = os.environ["TASKS_CHANNEL"].strip()          # کانال تسک‌ها، مثل @mytasks (ربات ادمین باشد)
+BASE_URL = (env("BASE_URL") or env("RENDER_EXTERNAL_URL")).rstrip("/")   # روی Render خودکار پر می‌شود
+MONGO_URI = env("MONGO_URI")                           # خالی = دیتابیس موقت (با ری‌استارت پاک می‌شود)
+CHANNEL = env("TASKS_CHANNEL")                         # کانال تسک‌ها، مثل @mytasks (ربات ادمین باشد)
 ADMINS = {int(x) for x in re.findall(r"\d+", env("ADMIN_IDS"))}
 BRAND = env("BRAND_NAME", "ممبرلند")
 
@@ -38,7 +38,14 @@ logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("bot")
 app = Flask(__name__)
 
-db = MongoClient(MONGO_URI, serverSelectionTimeoutMS=8000).get_database(env("DB_NAME", "fastbot"))
+if MONGO_URI:
+    db = MongoClient(MONGO_URI, serverSelectionTimeoutMS=8000).get_database(env("DB_NAME", "fastbot"))
+else:
+    import mongomock
+    db = mongomock.MongoClient().get_database("fastbot")
+    log.warning("MONGO_URI تنظیم نشده: دیتابیس موقت است و با ری‌استارت پاک می‌شود")
+if not CHANNEL:
+    log.warning("TASKS_CHANNEL تنظیم نشده: سفارش‌ها در کانال منتشر نمی‌شوند")
 
 _http = requests.Session()                             # اتصال باز می‌ماند = پاسخ سریع‌تر
 _me = {}

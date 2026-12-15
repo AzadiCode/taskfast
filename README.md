@@ -3,7 +3,8 @@
 ## راه‌اندازی (Render)
 - Build: `pip install -r requirements.txt`
 - Start: `gunicorn bot:app --workers 1 --threads 8`
-- متغیرها: `BOT_TOKEN` (ربات جدید)، `BASE_URL`، `MONGO_URI`، `TASKS_CHANNEL` (مثل @mytasks)، `ADMIN_IDS`
+- فقط `BOT_TOKEN` اجباری است. برای تست همین کافی است (دیتابیس موقت، `BASE_URL` خودکار)
+- برای استفاده‌ی واقعی: `MONGO_URI`، `TASKS_CHANNEL` (مثل @mytasks)، `ADMIN_IDS`
 - اختیاری: `BRAND_NAME`، `START_COINS`، `REF_BONUS`، `REF_TASKS`، `HOLD_HOURS`، `DAILY_TASKS`، `MAX_QTY`
 
 ربات را ادمین کانال تسک‌ها کنید. دستور مدیر: `/admin`
