@@ -46,15 +46,14 @@ def card(o):
     cfg = TYPES[o["type"]]
     done = o["qty"] - o["left"]
     n = round(10 * done / o["qty"])
-    action = "عضو شو" if o["type"] == "join" else "روی پست ریکشن بزن"
     lines = [f"<b>{NAMES[o['type']]}</b> · {esc(o['title'])}", "",
-             f"🎁 پاداش: <b>{cfg['reward']}</b> سکه",
+             CARD_REWARD.format(reward=cfg["reward"]),
              f"{'▰' * n}{'▱' * (10 - n)} {done}/{o['qty']}"]
-    order_row = [U("🚀 ثبت سفارش", deep("order"))]
+    order_row = [U(B_ORDER, deep("order"))]
     if o["status"] == "active":
-        lines += ["", f"👈 {action}، بعد «دریافت سکه» رو بزن."]
-        kb = [[U("👈 " + ("عضویت" if o["type"] == "join" else "ریکشن"), link_of(o), "primary"),
-               B("✅ دریافت سکه", f"g:{o['_id']}", "success")], order_row]
+        lines += ["", CARD_HINT[o["type"]]]
+        kb = [[U(BTN_GO[o["type"]], link_of(o), "primary"),
+               B(BTN_CLAIM, f"g:{o['_id']}", "success")], order_row]
     else:
         lines += ["", STATUS[o["status"]]]
         kb = [order_row]

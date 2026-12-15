@@ -11,12 +11,12 @@ def pick_type(chat, mid=None):
 
 def ask_link(uid, chat, mid, typ):
     if db.orders.count_documents({"owner": uid, "status": "active"}) >= MAX_ACTIVE:
-        return view(chat, mid, f"حداکثر {MAX_ACTIVE} سفارش فعال می‌تونی داشته باشی.", back_kb())
+        return view(chat, mid, E_MAX_ACTIVE.format(n=MAX_ACTIVE), back_kb())
     set_state(uid, {"step": "link", "type": typ})
     bot = me().get("username", "")
     view(chat, mid, ASK_JOIN if typ == "join" else ASK_REACT, [
-        [U("➕ ادمین در کانال", f"https://t.me/{bot}?startchannel=true&admin=invite_users"),
-         U("➕ ادمین در گروه", f"https://t.me/{bot}?startgroup=true&admin=invite_users")],
+        [U(BTN_ADD_CH, f"https://t.me/{bot}?startchannel=true&admin=invite_users"),
+         U(BTN_ADD_GR, f"https://t.me/{bot}?startgroup=true&admin=invite_users")],
         [B(B_CANCEL, "home", "danger")]])
 
 
@@ -66,7 +66,7 @@ def set_qty(u, chat, mid, qty):
     st.update(step="confirm", qty=qty)
     set_state(u["_id"], st)
     view(chat, mid, CONFIRM.format(type=NAMES[st["type"]], title=esc(st["title"]), qty=qty, total=qty * cost),
-         [[B("✓ تأیید", "ok", "success"), B(B_CANCEL, "home", "danger")]])
+         [[B(BTN_OK, "ok", "success"), B(B_CANCEL, "home", "danger")]])
 
 
 def confirm(cq, u, chat, mid):
@@ -83,17 +83,16 @@ def confirm(cq, u, chat, mid):
         order["base"] = reaction_total(order)
         if order["base"] is None:
             ans(cq)
-            return view(chat, mid, "شمارش ریکشن این پست خوانده نشد. یک ریکشن روی پست بزن و چند دقیقه بعد دوباره امتحان کن.",
-                        back_kb())
+            return view(chat, mid, E_COUNT, back_kb())
     if not spend(u, cost):
-        return ans(cq, "سکه‌ت کافی نیست.", True)
+        return ans(cq, E_POOR_SHORT, True)
     ans(cq)
     order["_id"] = db.orders.insert_one(order).inserted_id
     if not publish(order):
         db.orders.delete_one({"_id": order["_id"]})
         add_coins(uid, cost)
         return view(chat, mid, E_PUBLISH, back_kb())
-    view(chat, mid, PUBLISHED, ([[U("👁 دیدن در کانال", channel_url(), "primary")]] if channel_url() else []) + [[B(B_MINE, "my"), B(B_BACK, "home")]])
+    view(chat, mid, PUBLISHED, ([[U(BTN_VIEW, channel_url(), "primary")]] if channel_url() else []) + [[B(B_MINE, "my"), B(B_BACK, "home")]])
 
 
 def my_orders(uid, chat, mid):
@@ -105,22 +104,22 @@ def my_orders(uid, chat, mid):
         rows.append(f"<b>{i}.</b> {NAMES[o['type']]} · {esc(o['title'])}\n"
                     f"{STATUS[o['status']]} · {o['qty'] - o['left']}/{o['qty']}")
         if o["status"] == "active":
-            kb.append([B(f"✕ لغو {i}", f"x:{o['_id']}", "danger")])
+            kb.append([B(BTN_CANCEL_N.format(i=i), f"x:{o['_id']}", "danger")])
     view(chat, mid, rtl(MY_HEAD + "\n\n".join(rows)), kb + back_kb())
 
 
 def cancel_order(cq, uid, chat, mid, cid, sure):
     if not sure:
         ans(cq)
-        return view(chat, mid, "این سفارش لغو بشه؟ سکه‌ی باقی‌مانده برمی‌گرده.",
-                    [[B("بله، لغو", f"xy:{cid}", "danger"), B(B_BACK, "my")]])
+        return view(chat, mid, CANCEL_ASK,
+                    [[B(BTN_YES_CANCEL, f"xy:{cid}", "danger"), B(B_BACK, "my")]])
     o = db.orders.find_one_and_update({"_id": oid(cid), "owner": uid, "status": "active"},
                                       {"$set": {"status": "cancelled"}})
     if o:
         back = o["left"] * TYPES[o["type"]]["cost"]
         add_coins(uid, back)
-        ans(cq, f"لغو شد. {back} سکه برگشت.", True)
+        ans(cq, CANCEL_DONE.format(back=back), True)
         refresh_card(o["_id"])
     else:
-        ans(cq, "این سفارش فعال نیست.", True)
+        ans(cq, CANCEL_NA, True)
     my_orders(uid, chat, mid)
