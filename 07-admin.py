@@ -1,7 +1,18 @@
 # -*- coding: utf-8 -*-
 # 07-admin.py — دستورهای مدیر
-ADMIN_HELP = ("<b>مدیریت</b>\n/stats آمار\n/give ID تعداد\n/ban ID\n/unban ID\n"
-              "/check لینک‌پست (خواندن ریکشن از هر دو صفحه)\n/pending (وضعیت بررسی ریکشن‌ها)\n/send — ریپلای روی یک پیام = ارسال همگانی")
+NUM_KEYS = {
+    "join_reward": "پاداش عضویت", "leave_penalty": "جریمه‌ی خروج", "owner_refund": "بازگشت به صاحب سفارش بعد از خروج",
+    "order_cost": "هزینه‌ی هر عضو در سفارش", "start_bonus": "هدیه‌ی استارت", "ref_bonus": "پاداش دعوت",
+    "commission": "پورسانت دعوت‌کننده", "worker_rate": "تولید روزانه‌ی هر کارگر", "mine_cap": "گنجایش معدن",
+    "max_workers": "سقف کارگران", "transfer_fee": "کارمزد انتقال (درصد)", "min_transfer": "حداقل انتقال",
+    "buy_price": "قیمت خرید هر سکه (ریال، 0 = غیرفعال)", "sell_price": "قیمت فروش هر سکه (ریال، 0 = غیرفعال)",
+    "min_buy": "حداقل خرید", "min_sell": "حداقل فروش",
+}
+TXT_KEYS = {"card": "شماره کارت خرید", "card_name": "نام صاحب کارت"}
+ADMIN_HELP = ("<b>مدیریت</b>\n/settings — مقدارهای فعلی\n/set کلید مقدار — تغییر تنظیم\n"
+              "/forces — کانال‌های عضویت اجباری\n/addforce @کانال [لینک دعوت] — افزودن (ربات باید ادمین باشد)\n"
+              "/delforce @کانال — حذف\n/stats آمار\n/give ID تعداد (منفی = کسر)\n/ban ID\n/unban ID\n"
+              "/send — ریپلای روی یک پیام = ارسال همگانی")
 
 
 def broadcast(admin, from_chat, mid):
@@ -12,17 +23,69 @@ def broadcast(admin, from_chat, mid):
     send(admin, f"ارسال شد به {ok} نفر")
 
 
+def show_settings(chat):
+    rows = [f"<code>{k}</code> = <b>{fmt(S(k))}</b> — {t}" for k, t in NUM_KEYS.items()]
+    rows += [f"<code>{k}</code> = <b>{esc(S(k)) or '—'}</b> — {t}" for k, t in TXT_KEYS.items()]
+    send(chat, "<b>تنظیمات</b>\n" + "\n".join(rows))
+
+
+def force_chat(ref):
+    cid = int(ref) if ref.lstrip("-").isdigit() else "@" + ref.lstrip("@")
+    r = tg("getChat", chat_id=cid)
+    return r["result"] if r.get("ok") else None
+
+
+def add_force(chat, args):
+    ch = force_chat(args[0])
+    if not ch:
+        return send(chat, E_NOT_FOUND)
+    if not bot_admin(ch["id"]):
+        return send(chat, E_NOT_ADMIN)
+    link = args[1] if len(args) > 1 else (f"https://t.me/{ch['username']}" if ch.get("username") else "")
+    if not link:
+        link = tg("exportChatInviteLink", chat_id=ch["id"]).get("result") or ""
+    if not link:
+        return send(chat, E_NO_INVITE)
+    lst = [c for c in S("force") if c["chat_id"] != ch["id"]]
+    lst.append({"chat_id": ch["id"], "title": (ch.get("title") or "")[:40], "link": link})
+    set_conf("force", lst)
+    send(chat, "انجام شد")
+
+
 def admin_command(chat, text, msg):
     parts = text.split()
     cmd, args = parts[0], parts[1:]
     if cmd == "/admin":
         send(chat, ADMIN_HELP)
+    elif cmd == "/settings":
+        show_settings(chat)
+    elif cmd == "/set" and len(parts) >= 3:
+        key, val = parts[1], text.split(None, 2)[2].strip()
+        if key in NUM_KEYS and parse_num(val) is not None:
+            n = parse_num(val)
+            set_conf(key, int(n) if n == int(n) else n)
+        elif key in TXT_KEYS:
+            set_conf(key, val)
+        else:
+            return send(chat, "کلید یا مقدار نامعتبر است. /settings") or True
+        send(chat, "انجام شد")
+    elif cmd == "/forces":
+        lst = S("force")
+        send(chat, "\n".join(f"{c['chat_id']} · {esc(c['title'])}" for c in lst) or "لیست خالی است.")
+    elif cmd == "/addforce" and args:
+        add_force(chat, args)
+    elif cmd == "/delforce" and args:
+        ch = force_chat(args[0])
+        cid = ch["id"] if ch else (int(args[0]) if args[0].lstrip("-").isdigit() else None)
+        set_conf("force", [c for c in S("force") if c["chat_id"] != cid])
+        send(chat, "انجام شد")
     elif cmd == "/stats":
         send(chat, f"کاربران: {db.users.count_documents({})}\n"
                    f"سفارش فعال: {db.orders.count_documents({'status': 'active'})}\n"
-                   f"تسک ۲۴ ساعت: {db.done.count_documents({'t': {'$gt': time.time() - 86400}})}")
-    elif cmd == "/give" and len(args) == 2 and args[0].isdigit() and args[1].lstrip("-").isdecimal():
-        add_coins(int(args[0]), int(args[1]))
+                   f"عضویت ۲۴ ساعت: {db.done.count_documents({'t': {'$gt': time.time() - 86400}, 'pre': {'$ne': True}})}\n"
+                   f"پرداخت در انتظار: {db.pays.count_documents({'status': 'pending'})}")
+    elif cmd == "/give" and len(args) == 2 and args[0].isdigit() and re.fullmatch(r"-?\d+(?:\.\d+)?", args[1]):
+        add_coins(int(args[0]), float(args[1]))
         send(chat, "انجام شد")
     elif cmd in ("/ban", "/unban") and args and args[0].isdigit():
         db.users.update_one({"_id": int(args[0])}, {"$set": {"strikes": STRIKE_LIMIT if cmd == "/ban" else 0}})
@@ -30,7 +93,7 @@ def admin_command(chat, text, msg):
     elif cmd == "/check" and args and POST_RE.match(args[0]):
         m = POST_RE.match(args[0])
         t0 = time.time()
-        e, p = reaction_sources({"uname": m[1], "mid": int(m[2]), "chat_id": 0, "uname": m[1]})
+        e, p = reaction_sources({"uname": m[1], "mid": int(m[2]), "chat_id": 0})
         send(chat, f"embed: {e}\npreview: {p}\nزمان: {time.time() - t0:.1f}s")
     elif cmd == "/pending":
         rows = [f"{d['uid']} · {int(d['vcheck'] - time.time())}s" for d in db.done.find({"vcheck": {"$exists": True}}).limit(10)]

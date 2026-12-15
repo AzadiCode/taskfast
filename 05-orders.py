@@ -1,57 +1,92 @@
 # -*- coding: utf-8 -*-
-# 05-orders.py — ثبت سفارش (نوع ← لینک ← تعداد ← تأیید)، سفارش‌های من، لغو
+# 05-orders.py — ثبت سفارش (کانال/گروه ← تعداد ← تأیید)، سفارش‌ها، لغو
 JOIN_RE = re.compile(r"^(?:https?://)?(?:(?:t\.me|telegram\.me)/|@)?([A-Za-z]\w{3,31})/?$", re.I | re.A)
 POST_RE = re.compile(r"^(?:https?://)?(?:t\.me|telegram\.me)/([A-Za-z]\w{3,31})/(\d+)(?:\?\S*)?$", re.I | re.A)
 
 
-def pick_type(chat, mid=None):
-    kb = [[B(f"{NAMES[k]} · {v['cost']} سکه", f"nt:{k}", "primary")] for k, v in TYPES.items()]
-    view(chat, mid, PICK, kb + back_kb())
+def bot_admin(chat_id):
+    """عضو ربات در کانال/گروه (None اگر ادمین نباشد)."""
+    r = tg("getChatMember", chat_id=chat_id, user_id=me().get("id"))
+    m = r.get("result") if r.get("ok") else None
+    return m if m and m.get("status") == "administrator" else None
 
 
-def ask_link(uid, chat, mid, typ):
+def order_home(u, chat, mid=None):
+    """صفحه‌ی ثبت سفارش: موجودی، سقف سفارش، آموزش ادمین‌کردن ربات و لیست کانال/گروه‌های کاربر."""
+    uid = u["_id"]
     if db.orders.count_documents({"owner": uid, "status": "active"}) >= MAX_ACTIVE:
         return view(chat, mid, E_MAX_ACTIVE.format(n=MAX_ACTIVE), back_kb())
-    set_state(uid, {"step": "link", "type": typ})
+    set_state(uid, {"step": "link", "type": "join"})
     bot = me().get("username", "")
-    view(chat, mid, ASK_JOIN if typ == "join" else ASK_REACT, [
-        [U(BTN_ADD_CH, f"https://t.me/{bot}?startchannel=true&admin=invite_users"),
-         U(BTN_ADD_GR, f"https://t.me/{bot}?startgroup=true&admin=invite_users")],
-        [B(B_CANCEL, "home", "danger")]])
+    chats = list(db.chats.find({"by": uid, "admin": True}).sort("t", -1).limit(8))
+    text = ORDER_HOME.format(coins=fmt(spendable(u)), mx=max_qty(u), cost=fmt(S("order_cost")))
+    kb = [[U(BTN_ADD_CH, f"https://t.me/{bot}?startchannel=true&admin=invite_users"),
+           U(BTN_ADD_GR, f"https://t.me/{bot}?startgroup=true&admin=invite_users")]]
+    if chats:
+        text += ORDER_PICK
+        kb += [[B(f"{'📣' if c.get('type') == 'channel' else '💬'} {c['title'][:30]}", f"oc:{c['_id']}")] for c in chats]
+    view(chat, mid, rtl(text), kb + back_kb())
+
+
+def choose_chat(u, chat, mid, arg):
+    """انتخاب از لیست کانال/گروه‌هایی که ربات در آن‌ها ادمین شده (عمومی یا خصوصی)."""
+    try:
+        cid = int(arg)
+    except ValueError:
+        return order_home(u, chat, mid)
+    c = db.chats.find_one({"_id": cid})
+    if not c or c.get("by") != u["_id"]:
+        return view(chat, mid, E_EXPIRED, back_kb())
+    m = bot_admin(cid)
+    if not m:
+        db.chats.update_one({"_id": cid}, {"$set": {"admin": False}})
+        return view(chat, mid, E_NOT_ADMIN, [[B(B_BACK, "new")]])
+    r = tg("getChat", chat_id=cid)
+    ch = r.get("result") or {}
+    uname = ch.get("username") or ""
+    if uname:
+        link = f"https://t.me/{uname}"
+    else:                                               # خصوصی: لینک دعوت لازم است
+        r2 = tg("createChatInviteLink", chat_id=cid, name="member-exchange") if m.get("can_invite_users") else {}
+        if not r2.get("ok"):
+            return view(chat, mid, E_NO_INVITE, [[B(B_BACK, "new")]])
+        link = r2["result"]["invite_link"]
+    st = {"step": "qty", "type": "join", "mode": "join", "chat_id": cid, "uname": uname,
+          "title": (ch.get("title") or c.get("title") or "")[:50], "link": link}
+    ask_qty(u, chat, st, mid)
 
 
 def got_link(u, chat, text, st):
+    """راه جایگزین: آیدی یا لینک کانال/گروه عمومی."""
     cancel = [[B(B_CANCEL, "home", "danger")]]
-    m = (JOIN_RE if st["type"] == "join" else POST_RE).match(text)
+    m = JOIN_RE.match(text)
     if not m:
-        return send(chat, E_LINK_JOIN if st["type"] == "join" else E_LINK_POST, cancel)
+        return send(chat, E_LINK_JOIN, cancel)
     r = tg("getChat", chat_id="@" + m[1])
     if not r.get("ok") or r["result"].get("type") not in ("channel", "supergroup"):
         return send(chat, E_NOT_FOUND, cancel)
     ch = r["result"]
-    a = tg("getChatMember", chat_id=ch["id"], user_id=me().get("id"))
-    if not a.get("ok") or a["result"].get("status") != "administrator":
+    if not bot_admin(ch["id"]):
         return send(chat, E_NOT_ADMIN, cancel)
-    st.update(chat_id=ch["id"], uname=ch.get("username") or m[1], title=(ch.get("title") or m[1])[:50])
-    if st["type"] == "join":
-        st["mode"] = "join"
-    else:
-        st["mid"] = int(m[2])
-        st["mode"] = "group" if ch["type"] == "supergroup" else "count"
+    own = tg("getChatMember", chat_id=ch["id"], user_id=u["_id"])
+    if not own.get("ok") or own["result"].get("status") not in ("creator", "administrator"):
+        return send(chat, E_NOT_OWNER, cancel)
+    uname = ch.get("username") or m[1]
+    st = {"step": "qty", "type": "join", "mode": "join", "chat_id": ch["id"], "uname": uname,
+          "title": (ch.get("title") or m[1])[:50], "link": f"https://t.me/{uname}"}
     ask_qty(u, chat, st)
 
 
-def ask_qty(u, chat, st):
-    cost = TYPES[st["type"]]["cost"]
-    mx = min(MAX_QTY, spendable(u) // cost)
+def ask_qty(u, chat, st, mid=None):
+    cost, mx = S("order_cost"), max_qty(u)
     if mx < 1:
         set_state(u["_id"], None)
-        return send(chat, E_POOR.format(coins=spendable(u), cost=cost),
-                    [earn_row() + [B(B_REF, "ref")]] + back_kb())
+        return view(chat, mid, E_POOR.format(coins=fmt(spendable(u)), cost=fmt(cost)),
+                    [[B(B_EARN, "earn", "success")]] + back_kb())
     st["step"] = "qty"
     set_state(u["_id"], st)
     opts = sorted({n for n in (5, 10, 25, 50) if n < mx} | {mx})[-4:]
-    send(chat, ASK_QTY.format(title=esc(st["title"]), cost=cost, mx=mx),
+    view(chat, mid, ASK_QTY.format(title=esc(st["title"]), cost=fmt(cost), mx=mx),
          [[B(str(n), f"q:{n}", "primary" if n == mx else None) for n in opts], [B(B_CANCEL, "home", "danger")]])
 
 
@@ -59,13 +94,12 @@ def set_qty(u, chat, mid, qty):
     st = u.get("state") or {}
     if st.get("step") not in ("qty", "confirm"):
         return view(chat, mid, E_EXPIRED, menu_kb())
-    cost = TYPES[st["type"]]["cost"]
-    mx = min(MAX_QTY, spendable(u) // cost)
+    cost, mx = S("order_cost"), max_qty(u)
     if not 1 <= qty <= mx:
         return send(chat, E_QTY.format(mx=mx))
     st.update(step="confirm", qty=qty)
     set_state(u["_id"], st)
-    view(chat, mid, CONFIRM.format(type=NAMES[st["type"]], title=esc(st["title"]), qty=qty, total=qty * cost),
+    view(chat, mid, CONFIRM.format(type=NAMES[st["type"]], title=esc(st["title"]), qty=qty, total=fmt(qty * cost)),
          [[B(BTN_OK, "ok", "success"), B(B_CANCEL, "home", "danger")]])
 
 
@@ -75,24 +109,23 @@ def confirm(cq, u, chat, mid):
     if not before:                                     # دو بار زدن = فقط یک سفارش
         return ans(cq, E_EXPIRED, True)
     st = before["state"]
-    cost = TYPES[st["type"]]["cost"] * st["qty"]
-    order = {"owner": uid, "type": st["type"], "mode": st["mode"], "chat_id": st["chat_id"], "uname": st["uname"],
-             "title": st["title"], "mid": st.get("mid"), "qty": st["qty"], "left": st["qty"], "counted": 0, "ok_n": 0,
-             "status": "active", "t": time.time()}
-    if st["mode"] == "count":
-        order["base"] = reaction_total(order)
-        if order["base"] is None:
-            ans(cq)
-            return view(chat, mid, E_COUNT, back_kb())
-    if not spend(u, cost):
+    if not bot_admin(st["chat_id"]):                   # بدون ادمین بودن ربات سفارش ثبت نمی‌شود
+        ans(cq)
+        return view(chat, mid, E_NOT_ADMIN, back_kb())
+    cost = S("order_cost")
+    reward = min(S("join_reward"), cost)
+    comm = round(max(0.0, min(S("commission"), cost - reward)), 4)
+    total = round(cost * st["qty"], 4)
+    if not spend(u, total):
         return ans(cq, E_POOR_SHORT, True)
     ans(cq)
+    order = {"owner": uid, "type": "join", "mode": "join", "chat_id": st["chat_id"], "uname": st.get("uname", ""),
+             "title": st["title"], "link": st["link"], "qty": st["qty"], "left": st["qty"], "counted": 0,
+             "cost": cost, "reward": reward, "comm": comm, "status": "active", "t": time.time()}
     order["_id"] = db.orders.insert_one(order).inserted_id
-    if not publish(order):
-        db.orders.delete_one({"_id": order["_id"]})
-        add_coins(uid, cost)
-        return view(chat, mid, E_PUBLISH, back_kb())
-    view(chat, mid, PUBLISHED, ([[U(BTN_VIEW, channel_url(), "primary")]] if channel_url() else []) + [[B(B_MINE, "my"), B(B_BACK, "home")]])
+    publish(order)
+    view(chat, mid, PUBLISHED, ([[U(BTN_VIEW, channel_url(), "primary")]] if CHANNEL and channel_url() else [])
+         + [[B(B_ORDERS, "my"), B(B_BACK, "home")]])
 
 
 def my_orders(uid, chat, mid):
@@ -116,9 +149,9 @@ def cancel_order(cq, uid, chat, mid, cid, sure):
     o = db.orders.find_one_and_update({"_id": oid(cid), "owner": uid, "status": "active"},
                                       {"$set": {"status": "cancelled"}})
     if o:
-        back = o["left"] * TYPES[o["type"]]["cost"]
+        back = round(o["left"] * cost_of(o), 4)
         add_coins(uid, back)
-        ans(cq, CANCEL_DONE.format(back=back), True)
+        ans(cq, CANCEL_DONE.format(back=fmt(back)), True)
         refresh_card(o["_id"])
     else:
         ans(cq, CANCEL_NA, True)

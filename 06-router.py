@@ -1,13 +1,12 @@
 # -*- coding: utf-8 -*-
 # 06-router.py — پیام‌ها، دکمه‌ها، وب‌هوک، راه‌اندازی
-FA_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
-
-
 def on_message(msg):
     if msg.get("chat", {}).get("type") != "private" or "from" not in msg:
         return
     chat, text = msg["chat"]["id"], (msg.get("text") or "").strip()
     u = get_user(msg["from"])
+    if text.startswith("/") and chat in ADMINS and admin_command(chat, text, msg):
+        return
     if text.startswith("/start"):
         arg = text[6:].strip()
         set_state(chat, None)
@@ -15,16 +14,33 @@ def on_message(msg):
             ref = int(arg[4:])
             if ref != chat and db.users.find_one({"_id": ref}):
                 db.users.update_one({"_id": chat}, {"$set": {"ref": ref}})
-        return pick_type(chat) if arg == "order" else send(chat, menu_text(u), menu_kb())
-    if text.startswith("/") and chat in ADMINS and admin_command(chat, text, msg):
+                u["ref"] = ref
+        if not gate(u, chat):
+            return
+        return order_home(u, chat) if arg == "order" else send(chat, menu_text(u), menu_kb())
+    if not gate(u, chat):
         return
+    if text == "/help":
+        return help_page(chat, None)
     st = u.get("state") or {}
-    if st.get("step") == "link":
+    step = st.get("step")
+    if step == "rcpt":                                 # رسید پرداخت: عکس، فایل یا متن
+        return got_receipt(u, chat, msg, st)
+    if step == "link":
         return got_link(u, chat, text, st)
-    if st.get("step") in ("qty", "confirm"):
-        num = text.translate(FA_DIGITS)
-        if num.isdecimal():
-            return set_qty(u, chat, None, int(num))
+    num = parse_num(text)
+    if step in ("qty", "confirm") and num is not None and num == int(num):
+        return set_qty(u, chat, None, int(num))
+    if step == "tr_id":
+        return tr_got_id(u, chat, text)
+    if step == "tr_amt" and num:
+        return tr_got_amt(u, chat, num, st)
+    if step == "buy_qty" and num:
+        return buy_pick(u, chat, None, int(num) if num == int(num) else num)
+    if step == "sell_qty" and num:
+        return sell_got_qty(u, chat, num)
+    if step == "sell_card":
+        return sell_got_card(u, chat, text, st)
     send(chat, menu_text(u), menu_kb())
 
 
@@ -33,34 +49,66 @@ def on_callback(cq):
     u = get_user(cq["from"])
     uid = u["_id"]
     cmd, _, arg = data.partition(":")
-    if cmd == "g":                                     # دکمه‌ی «دریافت سکه» در کانال
+    if cmd == "g":                                     # دکمه‌ی «دریافت سکه» روی کارت کانال
+        if not force_ok(u):
+            return ans(cq, A_FORCE, True)
         return claim(cq, u, arg)
+    if cmd in ("pa", "pr") and uid in ADMINS:          # تأیید/رد پرداخت توسط مدیر
+        return admin_pay(cq, cmd, arg)
     msg = cq.get("message") or {}
     if msg.get("chat", {}).get("type") != "private":
         return ans(cq)
     chat, mid = msg["chat"]["id"], msg["message_id"]
+    if cmd == "fj":
+        return force_check(cq, u, chat, mid)
+    if not gate(u, chat, mid):
+        return ans(cq)
     if cmd == "ok":
         return confirm(cq, u, chat, mid)
     if cmd in ("x", "xy"):
         return cancel_order(cq, uid, chat, mid, arg, cmd == "xy")
+    if cmd == "jc":
+        return join_claim(cq, u, chat, mid, arg)
+    if cmd == "mcol":
+        return mine_collect(cq, u, chat, mid)
+    if cmd == "trok":
+        return transfer_confirm(cq, u, chat, mid)
+    if cmd == "sok":
+        return sell_confirm(cq, u, chat, mid)
     ans(cq)
     if cmd == "home":
         set_state(uid, None)
         view(chat, mid, menu_text(u), menu_kb())
+    elif cmd == "earn":
+        set_state(uid, None)
+        earn_home(u, chat, mid)
+    elif cmd == "jn":
+        task_next(u, chat, mid, arg)
+    elif cmd == "mine":
+        mine_home(u, chat, mid)
     elif cmd == "new":
-        pick_type(chat, mid)
-    elif cmd == "nt" and arg in TYPES:
-        ask_link(uid, chat, mid, arg)
+        order_home(u, chat, mid)
+    elif cmd == "oc":
+        choose_chat(u, chat, mid, arg)
     elif cmd == "q" and arg.isdigit():
         set_qty(u, chat, mid, int(arg))
     elif cmd == "my":
         my_orders(uid, chat, mid)
+    elif cmd == "acc":
+        set_state(uid, None)
+        account(u, chat, mid)
     elif cmd == "ref":
-        view(chat, mid, rtl(REF.format(tasks=REF_TASKS, bonus=REF_BONUS, refs=u["refs"], link=deep(f"ref_{uid}"))),
-             back_kb())
+        ref_page(u, chat, mid)
     elif cmd == "help":
-        view(chat, mid, rtl(HELP.format(rj=TYPES["join"]["reward"], rr=TYPES["react"]["reward"],
-                                        hold=f"{HOLD_HOURS:g}", limit=STRIKE_LIMIT)), back_kb())
+        help_page(chat, mid)
+    elif cmd == "tr":
+        tr_home(u, chat, mid)
+    elif cmd == "buy":
+        buy_home(u, chat, mid)
+    elif cmd == "bq" and parse_num(arg):
+        buy_pick(u, chat, mid, parse_num(arg))
+    elif cmd == "sell":
+        sell_home(u, chat, mid)
 
 
 @app.post("/hook")
@@ -77,6 +125,8 @@ def hook():
             on_reaction(up["message_reaction"])
         elif "message_reaction_count" in up:
             on_reaction_count(up["message_reaction_count"])
+        elif "my_chat_member" in up:
+            on_my_chat_member(up["my_chat_member"])
     except Exception:
         log.exception("update")
     kick()
@@ -119,5 +169,6 @@ def worker():
 def boot():
     init_db()
     tg("setWebhook", url=BASE_URL + "/hook", secret_token=HOOK_SECRET,
-       allowed_updates=["message", "callback_query", "message_reaction", "message_reaction_count"])
-    tg("setMyCommands", commands=[{"command": "start", "description": "منوی اصلی"}])
+       allowed_updates=["message", "callback_query", "message_reaction", "message_reaction_count",
+                        "my_chat_member"])
+    tg("setMyCommands", commands=[{"command": "start", "description": "منوی اصلی"}, {"command": "help", "description": "راهنما"}])

@@ -79,44 +79,46 @@ def take_credit(cid, avail):
     return bool(db.orders.find_one_and_update({"_id": cid, "ok_n": {"$lt": avail}}, {"$inc": {"ok_n": 1}}))
 
 
-def claim(cq, u, cid):
+def core_claim(u, o):
+    """منطق مشترک دریافت سکه (کارت کانال و خود ربات). خروجی: (code, ctx). ok/wait یعنی سکه ثبت شد."""
     uid = u["_id"]
-    o = db.orders.find_one({"_id": oid(cid)})
     if not o or o["status"] != "active":
-        return ans(cq, A_FULL, True)
+        return "full", None
+    if o["mode"] != "join" and not REACT_ENABLED:
+        return "off", None
     if o["owner"] == uid:
-        return ans(cq, A_OWN, True)
+        return "own", None
     if u["strikes"] >= STRIKE_LIMIT:
-        return ans(cq, A_BANNED, True)
+        return "banned", None
     prev = db.done.find_one({"uid": uid, "cid": o["_id"]})
     if prev:
-        return ans(cq, A_PENDING if prev.get("vcheck") else A_DUP, True)
-    if db.done.count_documents({"uid": uid, "t": {"$gt": time.time() - 86400}}) >= DAILY_TASKS:
-        return ans(cq, A_LIMIT, True)
+        return ("pending" if prev.get("vcheck") else "dup"), None
+    if db.done.count_documents({"uid": uid, "pre": {"$ne": True}, "t": {"$gt": time.time() - 86400}}) >= DAILY_TASKS:
+        return "limit", None
 
     total = None
     if o["mode"] == "join":
         ok = is_member(o["chat_id"], uid)
         if ok is None:
-            return ans(cq, A_UNAVAIL, True)
+            return "unavail", None
         if not ok:
-            return ans(cq, A_NOT_MEMBER, True)
+            return "not_member", None
     elif o["mode"] == "group":
         if not group_reacted(o, uid):
-            return ans(cq, A_NO_REACT, True)
+            return "no_react", None
     else:
         total = reaction_total(o)                      # فقط برای مسیر سریع؛ نخواندنش مانع پرداخت نیست
 
-    reward = TYPES[o["type"]]["reward"]
+    reward = reward_of(o)
     rec = {"uid": uid, "cid": o["_id"], "reward": reward, "t": time.time()}
     try:
         db.done.insert_one(rec)
     except DuplicateKeyError:
-        return ans(cq, A_DUP, True)
+        return "dup", None
     after = take_spot(o)
     if not after:
         db.done.delete_one({"uid": uid, "cid": o["_id"]})
-        return ans(cq, A_FULL, True)
+        return "full", None
 
     wait = False
     if o["mode"] == "count":
@@ -130,14 +132,29 @@ def claim(cq, u, cid):
     inc = {"coins": reward}
     inc.update({"hold": reward} if wait else {"tasks": 1})
     u = db.users.find_one_and_update({"_id": uid}, {"$inc": inc}, return_document=ReturnDocument.AFTER)
-    ans(cq, (A_PAID_WAIT.format(reward=reward, m=max(1, round(REACT_WINDOW / 60))) if wait
-             else A_PAID.format(reward=reward, coins=u["coins"])), True)    # اول جواب، بعد کارهای دیگر
+    return ("wait" if wait else "ok"), {"u": u, "o": o, "after": after, "reward": reward}
+
+
+def post_claim(code, ctx):
+    """کارهای کندتر بعد از پرداخت: اعلان تکمیل، به‌روزرسانی کارت، پورسانت."""
+    o, after = ctx["o"], ctx["after"]
     if after["left"] == 0:
         db.orders.update_one({"_id": o["_id"], "left": 0, "status": "active"}, {"$set": {"status": "done"}})
         send(o["owner"], N_FULL.format(title=esc(o["title"])))
     refresh_card(o["_id"])
-    if not wait:
-        pay_referrer(u)
+    if code == "ok":
+        pay_commission(ctx["u"], o)
+
+
+def claim(cq, u, cid):                                  # دکمه‌ی «دریافت سکه» روی کارت کانال
+    o = db.orders.find_one({"_id": oid(cid)})
+    code, ctx = core_claim(u, o)
+    if code not in ("ok", "wait"):
+        return ans(cq, CLAIM_ERR[code], True)
+    r = ctx["reward"]
+    ans(cq, (A_PAID_WAIT.format(reward=fmt(r), m=max(1, round(REACT_WINDOW / 60))) if code == "wait"
+             else A_PAID.format(reward=fmt(r), coins=fmt(ctx["u"]["coins"]))), True)    # اول جواب، بعد کارهای دیگر
+    post_claim(code, ctx)
 
 
 def finish_claim(rec, o, total, ok):
@@ -145,8 +162,8 @@ def finish_claim(rec, o, total, ok):
     if ok:
         u = db.users.find_one_and_update({"_id": rec["uid"]}, {"$inc": {"hold": -rec["reward"], "tasks": 1}},
                                          return_document=ReturnDocument.AFTER)
-        send(rec["uid"], N_REACT_OK.format(title=esc(o["title"]), reward=rec["reward"]))
-        pay_referrer(u)
+        send(rec["uid"], N_REACT_OK.format(title=esc(o["title"]), reward=fmt(rec["reward"])))
+        pay_commission(u, o)
         return
     db.done.delete_one({"_id": rec["_id"]})                 # ادعا پاک می‌شود تا کاربر دوباره بتواند بزند
     u = db.users.find_one_and_update({"_id": rec["uid"]},
@@ -157,8 +174,8 @@ def finish_claim(rec, o, total, ok):
     if r.modified_count:
         refresh_card(o["_id"])
     else:
-        add_coins(o["owner"], TYPES[o["type"]]["cost"])      # سفارش لغو شده بود
-    send(rec["uid"], N_REACT_FAIL.format(title=esc(o["title"]), reward=rec["reward"], s=u["strikes"], limit=STRIKE_LIMIT))
+        add_coins(o["owner"], cost_of(o))      # سفارش لغو شده بود
+    send(rec["uid"], N_REACT_FAIL.format(title=esc(o["title"]), reward=fmt(rec["reward"]), s=u["strikes"], limit=STRIKE_LIMIT))
 
 
 def settle_counts():
@@ -199,16 +216,26 @@ def settle_counts():
 
 
 def pay_referrer(u):
-    if not u.get("ref") or u["tasks"] < REF_TASKS:
+    """پاداش دعوت: یک بار، وقتی دوست دعوت‌شده شرط عضویت اجباری را پاس کرد. هر دعوت = یک کارگر معدن."""
+    if not u.get("ref") or u.get("ref_paid"):
         return
     if not db.users.find_one_and_update({"_id": u["_id"], "ref_paid": {"$ne": True}}, {"$set": {"ref_paid": True}}):
         return
-    db.users.update_one({"_id": u["ref"]}, {"$inc": {"coins": REF_BONUS, "refs": 1}})
-    send(u["ref"], N_REF.format(bonus=REF_BONUS))
+    bank_mine(u["ref"])                                # تولید تا این لحظه با تعداد کارگران قبلی ثبت شود
+    bonus = S("ref_bonus")
+    db.users.update_one({"_id": u["ref"]}, {"$inc": {"coins": round(bonus, 4), "refs": 1}})
+    send(u["ref"], N_REF.format(bonus=fmt(bonus)))
+
+
+def pay_commission(u, o):
+    """پورسانت دعوت‌کننده از هر عضویتی که دوستش انجام می‌دهد (از هزینه‌ی سفارش‌دهنده، نه از جیب دوست)."""
+    c = o.get("comm", S("commission") if o["type"] == "join" else 0)
+    if u.get("ref") and c > 0:
+        db.users.update_one({"_id": u["ref"]}, {"$inc": {"coins": round(c, 4), "ref_income": round(c, 4)}})
 
 
 def recheck(rec):
-    """بعد از HOLD_HOURS: اگر خارج شده، سکه برمی‌گردد و ظرفیت دوباره باز می‌شود."""
+    """بعد از HOLD_HOURS: اگر خارج شده، جریمه می‌شود و (برای عضویت) به صاحب سفارش سکه برمی‌گردد."""
     o = db.orders.find_one({"_id": rec["cid"]})
     if not o:
         return
@@ -218,6 +245,15 @@ def recheck(rec):
         return
     if ok:
         return
+    if o["mode"] == "join":
+        pen, refund = S("leave_penalty"), S("owner_refund")
+        u = db.users.find_one_and_update({"_id": rec["uid"]}, {"$inc": {"coins": -round(pen, 4), "strikes": 1}},
+                                         return_document=ReturnDocument.AFTER)
+        if refund > 0:
+            add_coins(o["owner"], refund)
+            send(o["owner"], N_OWNER_LEFT.format(title=esc(o["title"]), refund=fmt(refund)))
+        send(rec["uid"], N_REVERSED.format(title=esc(o["title"]), reward=fmt(pen), s=u["strikes"], limit=STRIKE_LIMIT))
+        return
     u = db.users.find_one_and_update({"_id": rec["uid"]}, {"$inc": {"coins": -rec["reward"], "strikes": 1}},
                                      return_document=ReturnDocument.AFTER)
     r = db.orders.update_one({"_id": o["_id"], "status": {"$in": ["active", "done"]}},
@@ -225,8 +261,8 @@ def recheck(rec):
     if r.modified_count:
         refresh_card(o["_id"])
     else:
-        add_coins(o["owner"], TYPES[o["type"]]["cost"])
-    send(rec["uid"], N_REVERSED.format(title=esc(o["title"]), reward=rec["reward"], s=u["strikes"], limit=STRIKE_LIMIT))
+        add_coins(o["owner"], cost_of(o))
+    send(rec["uid"], N_REVERSED.format(title=esc(o["title"]), reward=fmt(rec["reward"]), s=u["strikes"], limit=STRIKE_LIMIT))
 
 
 _tick = {"at": 0.0, "err": ""}

@@ -9,11 +9,6 @@ def channel_url():
     return "https://t.me/" + v if re.fullmatch(r"[A-Za-z]\w{3,31}", v) else ""
 
 
-def earn_row():
-    """دکمه‌ی «کسب سکه»؛ اگر لینک کانال معتبر نباشد دکمه نمایش داده نمی‌شود (پیام هیچ‌وقت رد نمی‌شود)."""
-    return [U(B_EARN, channel_url(), "success")] if channel_url() else []
-
-
 def deep(arg):
     return f"https://t.me/{me().get('username', '')}?start={arg}"
 
@@ -23,14 +18,14 @@ def rtl(text):
 
 
 def menu_text(u):
-    hold = HOLD_LINE.format(hold=u["hold"]) if u.get("hold") else ""
-    return rtl(MENU.format(name=esc(u["name"]), coins=u["coins"], hold=hold))
+    hold = HOLD_LINE.format(hold=fmt(u["hold"])) if u.get("hold") else ""
+    return rtl(MENU.format(name=esc(u["name"]), coins=fmt(u["coins"]), hold=hold))
 
 
 def menu_kb():
-    return [earn_row() + [B(B_ORDER, "new", "primary")],
-            [B(B_MINE, "my"), B(B_REF, "ref")],
-            [B(B_HELP, "help")]]
+    return [[B(B_EARN, "earn", "success"), B(B_ORDER, "new", "primary")],
+            [B(B_ACCOUNT, "acc"), B(B_ORDERS, "my")],
+            [B(B_REF, "ref"), B(B_BUY, "buy")]]
 
 
 def back_kb():
@@ -38,16 +33,15 @@ def back_kb():
 
 
 def link_of(o):
-    return f"https://t.me/{o['uname']}" + (f"/{o['mid']}" if o.get("mid") else "")
+    return o.get("link") or (f"https://t.me/{o['uname']}" + (f"/{o['mid']}" if o.get("mid") else ""))
 
 
 def card(o):
     """متن و دکمه‌های پست تسک در کانال."""
-    cfg = TYPES[o["type"]]
     done = o["qty"] - o["left"]
     n = round(10 * done / o["qty"])
     lines = [f"<b>{NAMES[o['type']]}</b> · {esc(o['title'])}", "",
-             CARD_REWARD.format(reward=cfg["reward"]),
+             CARD_REWARD.format(reward=fmt(reward_of(o))),
              f"{'▰' * n}{'▱' * (10 - n)} {done}/{o['qty']}"]
     order_row = [U(B_ORDER, deep("order"))]
     if o["status"] == "active":
@@ -61,11 +55,13 @@ def card(o):
 
 
 def publish(o):
+    """انتشار کارت در کانال تسک‌ها اختیاری است؛ سفارش در خود ربات هم نمایش داده می‌شود."""
+    if not CHANNEL:
+        return True
     text, kb = card(o)
     r = send(CHANNEL, text, kb)
-    if not r.get("ok"):
-        return False
-    db.orders.update_one({"_id": o["_id"]}, {"$set": {"card": r["result"]["message_id"]}})
+    if r.get("ok"):
+        db.orders.update_one({"_id": o["_id"]}, {"$set": {"card": r["result"]["message_id"]}})
     return True
 
 

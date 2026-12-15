@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 # 01-core.py — تنظیمات، دیتابیس، API تلگرام
-import os, re, time, html, hashlib, logging, threading
+import os, re, time, html, math, hashlib, logging, threading
 import requests
 from flask import Flask, request
 from pymongo import MongoClient, ReturnDocument
@@ -19,12 +19,7 @@ MONGO_URI = env("MONGO_URI")                           # خالی = دیتابی
 CHANNEL = env("TASKS_CHANNEL")                         # کانال تسک‌ها، مثل @mytasks (ربات ادمین باشد)
 ADMINS = {int(x) for x in re.findall(r"\d+", env("ADMIN_IDS"))}
 
-# پاداش انجام‌دهنده / هزینه‌ی هر نفر برای سفارش‌دهنده
-TYPES = {"join": {"reward": 3, "cost": 4}, "react": {"reward": 2, "cost": 3}}
-
-START_COINS = int(env("START_COINS", "13"))
-REF_BONUS = int(env("REF_BONUS", "10"))                 # بعد از اینکه دوستِ دعوت‌شده REF_TASKS تسک انجام داد
-REF_TASKS = int(env("REF_TASKS", "3"))
+REACT_ENABLED = env("REACT_ENABLED") == "1"             # ریکشن تا اطلاع ثانوی غیرفعال است
 HOLD_HOURS = float(env("HOLD_HOURS", "24"))             # بازبینی خروج از کانال / برداشتن ریکشن
 STRIKE_LIMIT = int(env("STRIKE_LIMIT", "9"))
 DAILY_TASKS = int(env("DAILY_TASKS", "60"))
@@ -46,6 +41,54 @@ else:
     log.warning("MONGO_URI تنظیم نشده: دیتابیس موقت است و با ری‌استارت پاک می‌شود")
 if not CHANNEL:
     log.warning("TASKS_CHANNEL تنظیم نشده: سفارش‌ها در کانال منتشر نمی‌شوند")
+
+# تنظیمات قابل‌تغییر توسط مدیر با /set (در دیتابیس ذخیره می‌شود)
+DEFAULTS = {
+    "join_reward": 0.9,      # پاداش عضویت
+    "leave_penalty": 1,      # جریمه‌ی خروج
+    "owner_refund": 0.5,     # بازگشت به صاحب سفارش بعد از خروج عضو
+    "order_cost": 1,         # هزینه‌ی هر عضو برای سفارش‌دهنده
+    "start_bonus": 5,        # هدیه‌ی استارت
+    "ref_bonus": 5,          # پاداش دعوت
+    "commission": 0.1,       # پورسانت دعوت‌کننده از هر عضویت دوستش
+    "worker_rate": 0.2,      # تولید روزانه‌ی هر کارگر
+    "mine_cap": 10,          # گنجایش معدن
+    "max_workers": 25,       # سقف کارگران
+    "transfer_fee": 5,       # کارمزد انتقال (درصد)
+    "min_transfer": 1,
+    "buy_price": 0,          # قیمت خرید هر سکه (ریال)؛ صفر = غیرفعال
+    "sell_price": 0,         # قیمت فروش هر سکه (ریال)؛ صفر = غیرفعال
+    "min_buy": 10, "min_sell": 10,
+    "card": "", "card_name": "",
+    "force": [],             # کانال‌های عضویت اجباری
+}
+_conf = {"t": 0.0, "v": {}}
+
+
+def S(key):
+    if time.time() - _conf["t"] > 15:                  # کش کوتاه؛ هر درخواست دیتابیس نمی‌زند
+        try:
+            _conf["v"] = db.settings.find_one({"_id": "conf"}) or {}
+        except Exception:
+            pass
+        _conf["t"] = time.time()
+    return _conf["v"].get(key, DEFAULTS[key])
+
+
+def set_conf(key, val):
+    db.settings.update_one({"_id": "conf"}, {"$set": {key: val}}, upsert=True)
+    _conf["t"] = 0.0
+
+
+def fmt(n):
+    """عدد سکه با حداکثر دو رقم اعشار: 0.9 ، 12 ، 3.25"""
+    s = f"{round(float(n), 2):.2f}".rstrip("0").rstrip(".")
+    return "0" if s in ("", "-0") else s
+
+
+def rial(n):
+    return f"{int(round(n)):,}"
+
 
 _http = requests.Session()                             # اتصال باز می‌ماند = پاسخ سریع‌تر
 _me = {}
@@ -122,8 +165,9 @@ def get_user(u):
     doc = db.users.find_one({"_id": uid})
     if doc:
         return doc
-    doc = {"_id": uid, "name": (u.get("first_name") or "دوست")[:30], "coins": START_COINS, "hold": 0,
-           "strikes": 0, "tasks": 0, "refs": 0, "joined": time.time()}
+    doc = {"_id": uid, "name": (u.get("first_name") or "دوست")[:30], "coins": S("start_bonus"), "hold": 0,
+           "strikes": 0, "tasks": 0, "refs": 0, "joined": time.time(),
+           "mine_at": time.time(), "mine_acc": 0}
     try:
         db.users.insert_one(dict(doc))
     except DuplicateKeyError:
@@ -133,18 +177,31 @@ def get_user(u):
 
 
 def add_coins(uid, n):
-    db.users.update_one({"_id": uid}, {"$inc": {"coins": n}})
+    db.users.update_one({"_id": uid}, {"$inc": {"coins": round(n, 4)}})
 
 
 def spendable(u):
-    return max(0, u["coins"] - u.get("hold", 0))      # سکه‌ی در انتظار تأیید خرج نمی‌شود
+    return max(0, round(u["coins"] - u.get("hold", 0), 6))      # سکه‌ی در انتظار تأیید خرج نمی‌شود
 
 
 def spend(u, n):
     """برداشت اتمیک فقط از سکه‌ی قابل خرج."""
     h = u.get("hold", 0)
-    return bool(db.users.find_one_and_update({"_id": u["_id"], "hold": h, "coins": {"$gte": n + h}},
-                                             {"$inc": {"coins": -n}}))
+    return bool(db.users.find_one_and_update({"_id": u["_id"], "hold": h, "coins": {"$gte": n + h - 1e-9}},
+                                             {"$inc": {"coins": -round(n, 4)}}))
+
+
+def cost_of(o):
+    return o.get("cost", S("order_cost") if o["type"] == "join" else 3)
+
+
+def reward_of(o):
+    return o.get("reward", S("join_reward") if o["type"] == "join" else 2)
+
+
+def max_qty(u):
+    cost = S("order_cost")
+    return MAX_QTY if cost <= 0 else max(0, min(MAX_QTY, int(math.floor((spendable(u) + 1e-9) / cost))))
 
 
 def set_state(uid, state):
@@ -157,3 +214,5 @@ def init_db():
     db.done.create_index([("vcheck", 1)])
     db.done.create_index([("uid", 1), ("t", 1)])
     db.orders.create_index([("owner", 1), ("status", 1)])
+    db.orders.create_index([("status", 1), ("mode", 1), ("t", 1)])
+    db.chats.create_index([("by", 1), ("admin", 1)])
