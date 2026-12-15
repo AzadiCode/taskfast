@@ -68,9 +68,15 @@ def group_reacted(o, uid):
 
 
 def take_spot(o):
-    """یک ظرفیت برمی‌دارد (اتمیک). counted = شماره‌ی ترتیب همین ادعا؛ هر نفر شماره‌ی یکتا می‌گیرد."""
+    """یک ظرفیت برمی‌دارد (اتمیک)."""
     return db.orders.find_one_and_update({"_id": o["_id"], "status": "active", "left": {"$gt": 0}},
                                          {"$inc": {"left": -1, "counted": 1}}, return_document=ReturnDocument.AFTER)
+
+
+def take_credit(cid, avail):
+    """یک واحد ریکشن واقعی (شمارش − پایه) را اتمیک مصرف می‌کند؛ ادعای ردشده چیزی مصرف نمی‌کند."""
+    db.orders.update_one({"_id": cid, "ok_n": {"$exists": False}}, {"$set": {"ok_n": 0}})
+    return bool(db.orders.find_one_and_update({"_id": cid, "ok_n": {"$lt": avail}}, {"$inc": {"ok_n": 1}}))
 
 
 def claim(cq, u, cid):
@@ -82,8 +88,9 @@ def claim(cq, u, cid):
         return ans(cq, A_OWN, True)
     if u["strikes"] >= STRIKE_LIMIT:
         return ans(cq, A_BANNED, True)
-    if db.done.find_one({"uid": uid, "cid": o["_id"]}):
-        return ans(cq, A_DUP, True)
+    prev = db.done.find_one({"uid": uid, "cid": o["_id"]})
+    if prev:
+        return ans(cq, A_PENDING if prev.get("vcheck") else A_DUP, True)
     if db.done.count_documents({"uid": uid, "t": {"$gt": time.time() - 86400}}) >= DAILY_TASKS:
         return ans(cq, A_LIMIT, True)
 
@@ -113,10 +120,11 @@ def claim(cq, u, cid):
 
     wait = False
     if o["mode"] == "count":
-        seq = after["counted"]
-        wait = total is None or total - o["base"] < seq    # شمارش هنوز به شماره‌ی من نرسیده → پرداخت با بررسی بعدی
+        wait = True                                          # مسیر سریع: فقط اگر اعتبار آزاد باشد و کسی جلوتر در صف نباشد
+        if total is not None and not db.done.find_one({"cid": o["_id"], "vcheck": {"$exists": True}}):
+            wait = not take_credit(o["_id"], total - o["base"])
         if wait:
-            db.done.update_one({"_id": rec["_id"]}, {"$set": {"vseq": seq, "vcheck": time.time() + REACT_WINDOW, "tries": 0}})
+            db.done.update_one({"_id": rec["_id"]}, {"$set": {"vcheck": time.time() + REACT_WINDOW, "tries": 0}})
     else:
         db.done.update_one({"_id": rec["_id"]}, {"$set": {"check_at": time.time() + HOLD_HOURS * 3600}})
     inc = {"coins": reward}
@@ -132,47 +140,62 @@ def claim(cq, u, cid):
         pay_referrer(u)
 
 
-def settle_one(rec, cache):
-    now = time.time()
-    o = db.orders.find_one({"_id": rec["cid"]})
-    if not o:
-        return db.done.update_one({"_id": rec["_id"]}, {"$unset": {"vcheck": ""}})
-    if o["_id"] not in cache:
-        cache[o["_id"]] = reaction_total(o)
-    total = cache[o["_id"]]
-    if total is None and rec.get("tries", 0) < 3:       # صفحه خوانده نشد: تا ۳ بار دوباره، بعد به نفع کاربر
-        return db.done.update_one({"_id": rec["_id"]}, {"$set": {"vcheck": now + 30}, "$inc": {"tries": 1}})
-    db.done.update_one({"_id": rec["_id"]}, {"$unset": {"vcheck": ""}})
-    ok = total is None or total - o["base"] >= rec["vseq"]
-    log.info("verify %s seq=%s total=%s base=%s -> %s", o["_id"], rec["vseq"], total, o["base"], "ok" if ok else "FAIL")
+def finish_claim(rec, o, total, ok):
+    log.info("verify %s user=%s total=%s base=%s -> %s", o["_id"], rec["uid"], total, o["base"], "ok" if ok else "FAIL")
     if ok:
         u = db.users.find_one_and_update({"_id": rec["uid"]}, {"$inc": {"hold": -rec["reward"], "tasks": 1}},
                                          return_document=ReturnDocument.AFTER)
         send(rec["uid"], N_REACT_OK.format(title=esc(o["title"]), reward=rec["reward"]))
         pay_referrer(u)
+        return
+    db.done.delete_one({"_id": rec["_id"]})                 # ادعا پاک می‌شود تا کاربر دوباره بتواند بزند
+    u = db.users.find_one_and_update({"_id": rec["uid"]},
+                                     {"$inc": {"coins": -rec["reward"], "hold": -rec["reward"], "strikes": 1}},
+                                     return_document=ReturnDocument.AFTER)
+    r = db.orders.update_one({"_id": o["_id"], "status": {"$in": ["active", "done"]}},
+                             {"$inc": {"left": 1}, "$set": {"status": "active"}})     # ظرفیت دوباره باز می‌شود
+    if r.modified_count:
+        refresh_card(o["_id"])
     else:
-        u = db.users.find_one_and_update({"_id": rec["uid"]},
-                                         {"$inc": {"coins": -rec["reward"], "hold": -rec["reward"], "strikes": 1}},
-                                         return_document=ReturnDocument.AFTER)
-        add_coins(o["owner"], TYPES[o["type"]]["cost"])     # صاحب سفارش ریکشنی نگرفته؛ هزینه‌اش برمی‌گردد
-        send(rec["uid"], N_REACT_FAIL.format(title=esc(o["title"]), reward=rec["reward"], s=u["strikes"],
-                                             limit=STRIKE_LIMIT))
+        add_coins(o["owner"], TYPES[o["type"]]["cost"])      # سفارش لغو شده بود
+    send(rec["uid"], N_REACT_FAIL.format(title=esc(o["title"]), reward=rec["reward"], s=u["strikes"], limit=STRIKE_LIMIT))
 
 
 def settle_counts():
-    """ریکشن‌های کانال: بعد از مهلت، ادعای شماره‌ی k فقط وقتی تأیید می‌شود که (شمارش فعلی − پایه) ≥ k باشد."""
+    """هر ادعای در انتظار، به ترتیب زمان: اگر اعتبار ریکشن آزاد بود تأیید؛ اگر مهلتش تمام شد و اعتباری نبود رد.
+    رد فقط بعد از مهلت است (شمارش تلگرام دیر می‌رسد). نهایی‌شدن هر ادعا اتمیک است (برداشتن vcheck)."""
     cache = {}
-    for _ in range(50):
-        now = time.time()
-        rec = db.done.find_one_and_update({"vcheck": {"$lte": now}}, {"$set": {"vcheck": now + 300}})   # قفل نرم
-        if not rec:
-            break
+    now = time.time()
+    for rec in list(db.done.find({"vcheck": {"$exists": True}}).sort("t", 1).limit(100)):
         try:
-            settle_one(rec, cache)
+            o = db.orders.find_one({"_id": rec["cid"]})
+            if not o:
+                db.done.update_one({"_id": rec["_id"]}, {"$unset": {"vcheck": ""}})
+                continue
+            if o["_id"] not in cache:
+                cache[o["_id"]] = reaction_total(o)
+            total = cache[o["_id"]]
+            avail = None if total is None else total - o["base"]
+            due = now >= rec["vcheck"]
+            if not due and (avail is None or avail <= o.get("ok_n", 0)):
+                continue                                         # هنوز زود است و اعتباری نیست
+            if not db.done.find_one_and_update({"_id": rec["_id"], "vcheck": {"$exists": True}}, {"$unset": {"vcheck": ""}}):
+                continue                                         # همزمان توسط ترد دیگری نهایی شد
+            try:
+                if avail is not None and take_credit(o["_id"], avail):
+                    finish_claim(rec, o, total, True)
+                elif not due:                                    # رقابت بر سر آخرین اعتبار؛ به صف برمی‌گردد
+                    db.done.update_one({"_id": rec["_id"]}, {"$set": {"vcheck": rec["vcheck"]}})
+                elif avail is None and rec.get("tries", 0) < 3:  # صفحه خوانده نشد: تا ۳ بار دوباره
+                    db.done.update_one({"_id": rec["_id"]}, {"$set": {"vcheck": now + 30}, "$inc": {"tries": 1}})
+                else:
+                    finish_claim(rec, o, total, avail is None)   # نخواندن صفحه به نفع کاربر
+            except Exception:
+                db.done.update_one({"_id": rec["_id"]}, {"$set": {"vcheck": time.time() + 30}})
+                raise
         except Exception as e:                          # خطا نباید ادعا را برای همیشه گیر بیندازد
-            log.exception("settle_one")
+            log.exception("settle")
             _tick["err"] = f"{type(e).__name__}: {e}"[:150]
-            db.done.update_one({"_id": rec["_id"]}, {"$set": {"vcheck": time.time() + 30}})
 
 
 def pay_referrer(u):

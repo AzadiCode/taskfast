@@ -33,7 +33,7 @@ def admin_command(chat, text, msg):
         e, p = reaction_sources({"uname": m[1], "mid": int(m[2]), "chat_id": 0, "uname": m[1]})
         send(chat, f"embed: {e}\npreview: {p}\n⏱ {time.time() - t0:.1f}s")
     elif cmd == "/pending":
-        rows = [f"seq {d['vseq']} · {int(d['vcheck'] - time.time())}s" for d in db.done.find({"vcheck": {"$exists": True}}).limit(10)]
+        rows = [f"{d['uid']} · {int(d['vcheck'] - time.time())}s" for d in db.done.find({"vcheck": {"$exists": True}}).limit(10)]
         age = int(time.time() - _tick["at"]) if _tick["at"] else None
         send(chat, f"آخرین بررسی: {age}s پیش\nخطا: {_tick['err'] or '—'}\nدر انتظار: {len(rows)}\n" + "\n".join(rows))
     elif cmd == "/send" and msg.get("reply_to_message"):

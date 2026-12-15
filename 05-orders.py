@@ -77,7 +77,7 @@ def confirm(cq, u, chat, mid):
     st = before["state"]
     cost = TYPES[st["type"]]["cost"] * st["qty"]
     order = {"owner": uid, "type": st["type"], "mode": st["mode"], "chat_id": st["chat_id"], "uname": st["uname"],
-             "title": st["title"], "mid": st.get("mid"), "qty": st["qty"], "left": st["qty"], "counted": 0,
+             "title": st["title"], "mid": st.get("mid"), "qty": st["qty"], "left": st["qty"], "counted": 0, "ok_n": 0,
              "status": "active", "t": time.time()}
     if st["mode"] == "count":
         order["base"] = reaction_total(order)
