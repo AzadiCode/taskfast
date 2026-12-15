@@ -24,7 +24,7 @@ def rtl(text):
 
 def menu_text(u):
     hold = HOLD_LINE.format(hold=u["hold"]) if u.get("hold") else ""
-    return rtl(MENU.format(brand=esc(BRAND), name=esc(u["name"]), coins=u["coins"], hold=hold))
+    return rtl(MENU.format(name=esc(u["name"]), coins=u["coins"], hold=hold))
 
 
 def menu_kb():

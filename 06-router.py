@@ -79,12 +79,20 @@ def hook():
             on_reaction_count(up["message_reaction_count"])
     except Exception:
         log.exception("update")
+    kick()
     return "ok"
 
 
 @app.get("/")
 def home():
     return "ok"
+
+
+def kick():
+    """هر پیام ورودی هم در صورت لزوم بررسی‌ها را اجرا می‌کند؛ یعنی به یک ترد پس‌زمینه‌ی سالم وابسته نیست."""
+    if time.time() - _tick["at"] > 8:
+        _tick["at"] = time.time()
+        threading.Thread(target=tick, daemon=True).start()
 
 
 def worker():

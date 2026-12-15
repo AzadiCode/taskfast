@@ -132,6 +132,33 @@ def claim(cq, u, cid):
         pay_referrer(u)
 
 
+def settle_one(rec, cache):
+    now = time.time()
+    o = db.orders.find_one({"_id": rec["cid"]})
+    if not o:
+        return db.done.update_one({"_id": rec["_id"]}, {"$unset": {"vcheck": ""}})
+    if o["_id"] not in cache:
+        cache[o["_id"]] = reaction_total(o)
+    total = cache[o["_id"]]
+    if total is None and rec.get("tries", 0) < 3:       # صفحه خوانده نشد: تا ۳ بار دوباره، بعد به نفع کاربر
+        return db.done.update_one({"_id": rec["_id"]}, {"$set": {"vcheck": now + 30}, "$inc": {"tries": 1}})
+    db.done.update_one({"_id": rec["_id"]}, {"$unset": {"vcheck": ""}})
+    ok = total is None or total - o["base"] >= rec["vseq"]
+    log.info("verify %s seq=%s total=%s base=%s -> %s", o["_id"], rec["vseq"], total, o["base"], "ok" if ok else "FAIL")
+    if ok:
+        u = db.users.find_one_and_update({"_id": rec["uid"]}, {"$inc": {"hold": -rec["reward"], "tasks": 1}},
+                                         return_document=ReturnDocument.AFTER)
+        send(rec["uid"], N_REACT_OK.format(title=esc(o["title"]), reward=rec["reward"]))
+        pay_referrer(u)
+    else:
+        u = db.users.find_one_and_update({"_id": rec["uid"]},
+                                         {"$inc": {"coins": -rec["reward"], "hold": -rec["reward"], "strikes": 1}},
+                                         return_document=ReturnDocument.AFTER)
+        add_coins(o["owner"], TYPES[o["type"]]["cost"])     # صاحب سفارش ریکشنی نگرفته؛ هزینه‌اش برمی‌گردد
+        send(rec["uid"], N_REACT_FAIL.format(title=esc(o["title"]), reward=rec["reward"], s=u["strikes"],
+                                             limit=STRIKE_LIMIT))
+
+
 def settle_counts():
     """ریکشن‌های کانال: بعد از مهلت، ادعای شماره‌ی k فقط وقتی تأیید می‌شود که (شمارش فعلی − پایه) ≥ k باشد."""
     cache = {}
@@ -140,28 +167,12 @@ def settle_counts():
         rec = db.done.find_one_and_update({"vcheck": {"$lte": now}}, {"$set": {"vcheck": now + 300}})   # قفل نرم
         if not rec:
             break
-        o = db.orders.find_one({"_id": rec["cid"]})
-        if not o:
-            db.done.update_one({"_id": rec["_id"]}, {"$unset": {"vcheck": ""}})
-            continue
-        if o["_id"] not in cache:
-            cache[o["_id"]] = reaction_total(o)
-        total = cache[o["_id"]]
-        if total is None and rec.get("tries", 0) < 3:   # صفحه خوانده نشد: تا ۳ بار دوباره، بعد به نفع کاربر
-            db.done.update_one({"_id": rec["_id"]}, {"$set": {"vcheck": now + 30}, "$inc": {"tries": 1}})
-            continue
-        db.done.update_one({"_id": rec["_id"]}, {"$unset": {"vcheck": ""}})
-        if total is None or total - o["base"] >= rec["vseq"]:
-            u = db.users.find_one_and_update({"_id": rec["uid"]}, {"$inc": {"hold": -rec["reward"], "tasks": 1}},
-                                             return_document=ReturnDocument.AFTER)
-            pay_referrer(u)
-        else:
-            u = db.users.find_one_and_update({"_id": rec["uid"]},
-                                             {"$inc": {"coins": -rec["reward"], "hold": -rec["reward"], "strikes": 1}},
-                                             return_document=ReturnDocument.AFTER)
-            add_coins(o["owner"], TYPES[o["type"]]["cost"])     # صاحب سفارش ریکشنی نگرفته؛ هزینه‌اش برمی‌گردد
-            send(rec["uid"], N_REACT_FAIL.format(title=esc(o["title"]), reward=rec["reward"], s=u["strikes"],
-                                                 limit=STRIKE_LIMIT))
+        try:
+            settle_one(rec, cache)
+        except Exception as e:                          # خطا نباید ادعا را برای همیشه گیر بیندازد
+            log.exception("settle_one")
+            _tick["err"] = f"{type(e).__name__}: {e}"[:150]
+            db.done.update_one({"_id": rec["_id"]}, {"$set": {"vcheck": time.time() + 30}})
 
 
 def pay_referrer(u):
@@ -195,8 +206,16 @@ def recheck(rec):
     send(rec["uid"], N_REVERSED.format(title=esc(o["title"]), reward=rec["reward"], s=u["strikes"], limit=STRIKE_LIMIT))
 
 
+_tick = {"at": 0.0, "err": ""}
+
+
 def tick():
-    settle_counts()
+    _tick["at"] = time.time()
+    try:
+        settle_counts()
+    except Exception as e:
+        log.exception("settle_counts")
+        _tick["err"] = f"{type(e).__name__}: {e}"[:150]
     for _ in range(30):
         rec = db.done.find_one_and_update({"check_at": {"$lte": time.time()}}, {"$unset": {"check_at": ""}})
         if not rec:

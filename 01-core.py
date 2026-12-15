@@ -18,7 +18,6 @@ BASE_URL = (env("BASE_URL") or env("RENDER_EXTERNAL_URL")).rstrip("/")   # رو�
 MONGO_URI = env("MONGO_URI")                           # خالی = دیتابیس موقت (با ری‌استارت پاک می‌شود)
 CHANNEL = env("TASKS_CHANNEL")                         # کانال تسک‌ها، مثل @mytasks (ربات ادمین باشد)
 ADMINS = {int(x) for x in re.findall(r"\d+", env("ADMIN_IDS"))}
-BRAND = env("BRAND_NAME", "ممبرلند")
 
 # پاداش انجام‌دهنده / هزینه‌ی هر نفر برای سفارش‌دهنده
 TYPES = {"join": {"reward": 3, "cost": 4}, "react": {"reward": 2, "cost": 3}}

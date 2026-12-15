@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 # 07-admin.py — دستورهای مدیر
 ADMIN_HELP = ("<b>مدیریت</b>\n/stats آمار\n/give ID تعداد\n/ban ID\n/unban ID\n"
-              "/check لینک‌پست (خواندن ریکشن از هر دو صفحه)\n/send — ریپلای روی یک پیام = ارسال همگانی")
+              "/check لینک‌پست (خواندن ریکشن از هر دو صفحه)\n/pending (وضعیت بررسی ریکشن‌ها)\n/send — ریپلای روی یک پیام = ارسال همگانی")
 
 
 def broadcast(admin, from_chat, mid):
@@ -32,6 +32,10 @@ def admin_command(chat, text, msg):
         t0 = time.time()
         e, p = reaction_sources({"uname": m[1], "mid": int(m[2]), "chat_id": 0, "uname": m[1]})
         send(chat, f"embed: {e}\npreview: {p}\n⏱ {time.time() - t0:.1f}s")
+    elif cmd == "/pending":
+        rows = [f"seq {d['vseq']} · {int(d['vcheck'] - time.time())}s" for d in db.done.find({"vcheck": {"$exists": True}}).limit(10)]
+        age = int(time.time() - _tick["at"]) if _tick["at"] else None
+        send(chat, f"آخرین بررسی: {age}s پیش\nخطا: {_tick['err'] or '—'}\nدر انتظار: {len(rows)}\n" + "\n".join(rows))
     elif cmd == "/send" and msg.get("reply_to_message"):
         threading.Thread(target=broadcast, args=(chat, chat, msg["reply_to_message"]["message_id"]), daemon=True).start()
         send(chat, "در حال ارسال…")

@@ -7,7 +7,7 @@ NAMES = {"join": "👥 عضو", "react": "❤️ ریکشن"}
 B_EARN, B_ORDER, B_MINE, B_REF, B_HELP = "💰 کسب سکه", "🚀 ثبت سفارش", "📦 سفارش‌ها", "👥 دعوت", "❓ راهنما"
 B_BACK, B_CANCEL = "→ بازگشت", "✕ انصراف"
 
-MENU = "<b>✦ {brand}</b>\n\nسلام {name} 👋\n💰 موجودی: <b>{coins}</b> سکه{hold}"
+MENU = "سلام {name} 👋\n💰 موجودی: <b>{coins}</b> سکه{hold}"
 HOLD_LINE = "\n⏳ در انتظار تأیید: <b>{hold}</b>"
 
 HELP = ("<b>❓ راهنما</b>\n\n"
@@ -58,5 +58,6 @@ A_UNAVAIL = "الان قابل بررسی نیست؛ کمی بعد دوباره 
 
 N_FULL = "🎉 سفارش <b>{title}</b> کامل شد."
 N_REVERSED = "⚠️ چون از «{title}» خارج شدی/ریکشن رو برداشتی، {reward} سکه کم شد. اخطار {s} از {limit}"
+N_REACT_OK = "✅ ریکشنت روی «{title}» تأیید شد؛ {reward} سکه قطعی شد."
 N_REACT_FAIL = "⚠️ ریکشنت روی «{title}» دیده نشد؛ {reward} سکه کسر شد. اخطار {s} از {limit}"
 N_REF = "🎁 دوستت فعال شد: <b>+{bonus}</b> سکه"
