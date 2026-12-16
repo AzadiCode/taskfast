@@ -4,7 +4,7 @@
 import os
 
 PARTS = ("01-core.py", "02-texts.py", "03-cards.py", "04-tasks.py",
-         "05-orders.py", "06-router.py", "07-admin.py", "08-extra.py")
+         "05-orders.py", "06-router.py", "07-admin.py", "08-extra.py", "09-market.py")
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 for _name in PARTS:

@@ -5,10 +5,11 @@ NUM_KEYS = {
     "order_cost": "هزینه‌ی هر عضو در سفارش", "start_bonus": "هدیه‌ی استارت", "ref_bonus": "پاداش دعوت",
     "commission": "پورسانت دعوت‌کننده", "worker_rate": "تولید روزانه‌ی هر کارگر", "mine_cap": "گنجایش معدن",
     "max_workers": "سقف کارگران", "transfer_fee": "کارمزد انتقال (درصد)", "min_transfer": "حداقل انتقال",
-    "buy_price": "قیمت خرید هر سکه (ریال، 0 = غیرفعال)", "sell_price": "قیمت فروش هر سکه (ریال، 0 = غیرفعال)",
-    "min_buy": "حداقل خرید", "min_sell": "حداقل فروش",
+    "hold_days": "روزهای ماندن اجباری", "min_sell": "حداقل سکه برای فروش",
+    "min_deposit": "حداقل واریز (تومان)", "min_withdraw": "حداقل برداشت (تومان)",
+    "withdraw_fee": "کارمزد برداشت (تومان)",
 }
-TXT_KEYS = {"card": "شماره کارت خرید", "card_name": "نام صاحب کارت"}
+TXT_KEYS = {"card": "شماره کارت واریز", "card_name": "نام صاحب کارت"}
 ADMIN_HELP = ("<b>مدیریت</b>\n/settings — مقدارهای فعلی\n/set کلید مقدار — تغییر تنظیم\n"
               "/forces — کانال‌های عضویت اجباری\n/addforce @کانال [لینک دعوت] — افزودن (ربات باید ادمین باشد)\n"
               "/delforce @کانال — حذف\n/stats آمار\n/give ID تعداد (منفی = کسر)\n/ban ID\n/unban ID\n"
@@ -83,7 +84,9 @@ def admin_command(chat, text, msg):
         send(chat, f"کاربران: {db.users.count_documents({})}\n"
                    f"سفارش فعال: {db.orders.count_documents({'status': 'active'})}\n"
                    f"عضویت ۲۴ ساعت: {db.done.count_documents({'t': {'$gt': time.time() - 86400}, 'pre': {'$ne': True}})}\n"
-                   f"پرداخت در انتظار: {db.pays.count_documents({'status': 'pending'})}")
+                   f"پرداخت در انتظار: {db.pays.count_documents({'status': 'pending'})}\n"
+                   f"موجودی تومانی کاربران: {rial(sum(u.get('toman', 0) for u in db.users.find({}, {'toman': 1})))}\n"
+                   f"برداشت در انتظار: {rial(sum(p['toman'] for p in db.pays.find({'kind': 'wd', 'status': 'pending'})))}")
     elif cmd == "/give" and len(args) == 2 and args[0].isdigit() and re.fullmatch(r"-?\d+(?:\.\d+)?", args[1]):
         add_coins(int(args[0]), float(args[1]))
         send(chat, "انجام شد")

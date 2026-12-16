@@ -128,11 +128,34 @@ def core_claim(u, o):
         if wait:
             db.done.update_one({"_id": rec["_id"]}, {"$set": {"vcheck": time.time() + REACT_WINDOW, "tries": 0}})
     else:
-        db.done.update_one({"_id": rec["_id"]}, {"$set": {"check_at": time.time() + HOLD_HOURS * 3600}})
+        schedule_stay(rec["_id"])
     inc = {"coins": reward}
     inc.update({"hold": reward} if wait else {"tasks": 1})
     u = db.users.find_one_and_update({"_id": uid}, {"$inc": inc}, return_document=ReturnDocument.AFTER)
     return ("wait" if wait else "ok"), {"u": u, "o": o, "after": after, "reward": reward}
+
+
+def schedule_stay(rid):
+    """مهلت ماندن (۷ روز) و زمان اولین بازبینی."""
+    until = time.time() + S("hold_days") * 86400
+    db.done.update_one({"_id": rid}, {"$set": {"until": until, "check_at": min(until, time.time() + CHECK_HOURS * 3600)}})
+
+
+def on_chat_member(m):
+    """خروج از کانال همان لحظه بررسی می‌شود (ربات باید ادمین باشد)."""
+    new = m.get("new_chat_member") or {}
+    if new.get("status") not in ("left", "kicked"):
+        return
+    uid, chat_id = new.get("user", {}).get("id"), m.get("chat", {}).get("id")
+    ids = [o["_id"] for o in db.orders.find({"chat_id": chat_id}, {"_id": 1})]
+    while True:
+        rec = db.done.find_one_and_update({"uid": uid, "cid": {"$in": ids}, "check_at": {"$exists": True}},
+                                          {"$unset": {"check_at": ""}})
+        if not rec:
+            return
+        if rec.get("until") and time.time() > rec["until"]:
+            continue                                     # مهلت تمام شده؛ خروج آزاد است
+        recheck(rec)
 
 
 def post_claim(code, ctx):
@@ -235,7 +258,7 @@ def pay_commission(u, o):
 
 
 def recheck(rec):
-    """بعد از HOLD_HOURS: اگر خارج شده، جریمه می‌شود و (برای عضویت) به صاحب سفارش سکه برمی‌گردد."""
+    """تا پایان مهلت ماندن: اگر خارج شده، جریمه می‌شود و (برای عضویت) به صاحب سفارش سکه برمی‌گردد."""
     o = db.orders.find_one({"_id": rec["cid"]})
     if not o:
         return
@@ -244,6 +267,10 @@ def recheck(rec):
         db.done.update_one({"_id": rec["_id"]}, {"$set": {"check_at": time.time() + 3600}})
         return
     if ok:
+        until = rec.get("until", 0)                     # رکوردهای قدیمی بدون مهلت همین‌جا تمام می‌شوند
+        if time.time() < until:
+            db.done.update_one({"_id": rec["_id"]},
+                               {"$set": {"check_at": min(until, time.time() + CHECK_HOURS * 3600)}})
         return
     if o["mode"] == "join":
         pen, refund = S("leave_penalty"), S("owner_refund")
@@ -252,7 +279,8 @@ def recheck(rec):
         if refund > 0:
             add_coins(o["owner"], refund)
             send(o["owner"], N_OWNER_LEFT.format(title=esc(o["title"]), refund=fmt(refund)))
-        send(rec["uid"], N_REVERSED.format(title=esc(o["title"]), reward=fmt(pen), s=u["strikes"], limit=STRIKE_LIMIT))
+        send(rec["uid"], N_LEFT.format(title=esc(o["title"]), days=fmt(S("hold_days")), penalty=fmt(pen),
+                                       coins=fmt(u["coins"]), s=u["strikes"], limit=STRIKE_LIMIT))
         return
     u = db.users.find_one_and_update({"_id": rec["uid"]}, {"$inc": {"coins": -rec["reward"], "strikes": 1}},
                                      return_document=ReturnDocument.AFTER)

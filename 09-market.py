@@ -1,0 +1,254 @@
+# -*- coding: utf-8 -*-
+# 09-market.py — کیف پول تومانی (واریز/برداشت) و بازار سکه بین کاربران
+PAGE = 8
+
+
+def parse_toman(text):
+    """مبلغ به تومان؛ «۱۰,۰۰۰ تومن» هم قبول است. None = نامعتبر."""
+    t = (text or "").translate(FA_DIGITS).replace("تومان", "").replace("تومن", "")
+    t = re.sub(r"[\s,٬،]", "", t)
+    return int(t) if re.fullmatch(r"[0-9]{1,12}", t) else None
+
+
+def toman_of(u):
+    return int(u.get("toman", 0))
+
+
+def add_toman(uid, n):
+    db.users.update_one({"_id": uid}, {"$inc": {"toman": int(n)}})
+
+
+def take_toman(uid, n):
+    """برداشت اتمیک؛ موجودی هیچ‌وقت منفی نمی‌شود."""
+    return bool(db.users.find_one_and_update({"_id": uid, "toman": {"$gte": n}}, {"$inc": {"toman": -int(n)}}))
+
+
+def money_on():
+    return bool(MONGO_URI and ADMINS)          # بدون دیتابیس دائمی، پول مردم گرفته نمی‌شود
+
+
+def cancel_kb(back):
+    return [[B(B_CANCEL, back, "danger")]]
+
+
+def admin_kb(pid):
+    return [[B(BTN_APPROVE, f"pa:{pid}", "success"), B(BTN_REJECT, f"pr:{pid}", "danger")]]
+
+
+# ======================= کیف پول =======================
+def wallet(u, chat, mid):
+    view(chat, mid, rtl(WALLET.format(toman=rial(toman_of(u)), mn=rial(S("min_withdraw")),
+                                      fee=rial(S("withdraw_fee")))),
+         [[B(BTN_DEPOSIT, "dep", "success"), B(BTN_WITHDRAW, "wd", "primary")]] + back_kb())
+
+
+def dep_home(u, chat, mid):
+    if not money_on() or not S("card"):
+        return view(chat, mid, DEP_OFF, [[B(B_BACK, "wal")]])
+    set_state(u["_id"], {"step": "dep_amt"})
+    view(chat, mid, rtl(DEP_AMT.format(mn=rial(S("min_deposit")))), cancel_kb("wal"))
+
+
+def dep_got_amt(u, chat, text):
+    n = parse_toman(text)
+    if n is None or n < S("min_deposit"):
+        return send(chat, DEP_E_AMT.format(mn=rial(S("min_deposit"))), cancel_kb("wal"))
+    pid = db.pays.insert_one({"uid": u["_id"], "kind": "dep", "toman": n, "status": "wait",
+                              "t": time.time()}).inserted_id
+    set_state(u["_id"], {"step": "rcpt", "pid": pid})
+    send(chat, rtl(DEP_PAY.format(toman=rial(n), card=esc(S("card")), name=esc(S("card_name")) or "—")),
+         cancel_kb("wal"))
+
+
+def got_receipt(u, chat, msg, st):
+    if not (msg.get("photo") or msg.get("document")):
+        return send(chat, DEP_E_RCPT, cancel_kb("wal"))
+    p = db.pays.find_one_and_update({"_id": st.get("pid"), "uid": u["_id"], "status": "wait"},
+                                    {"$set": {"status": "pending"}})
+    set_state(u["_id"], None)
+    if not p:
+        return send(chat, menu_text(u), menu_kb())
+    for a in ADMINS:
+        tg("copyMessage", chat_id=a, from_chat_id=chat, message_id=msg["message_id"])
+        send(a, ADM_DEP.format(uid=u["_id"], name=esc(u["name"]), toman=rial(p["toman"])), admin_kb(p["_id"]))
+    send(chat, DEP_SENT, back_kb())
+
+
+def wd_home(u, chat, mid):
+    mn = S("min_withdraw")
+    if not money_on():
+        return view(chat, mid, WD_OFF, [[B(B_BACK, "wal")]])
+    if toman_of(u) < mn:
+        return view(chat, mid, rtl(WD_E_POOR.format(mn=rial(mn), toman=rial(toman_of(u)))), [[B(B_BACK, "wal")]])
+    set_state(u["_id"], {"step": "wd_amt"})
+    view(chat, mid, rtl(WD_AMT.format(toman=rial(toman_of(u)), mn=rial(mn), fee=rial(S("withdraw_fee")))),
+         cancel_kb("wal"))
+
+
+def wd_got_amt(u, chat, text):
+    n, mn = parse_toman(text), S("min_withdraw")
+    if n is None or not mn <= n <= toman_of(u) or n <= S("withdraw_fee"):
+        return send(chat, WD_E_AMT.format(mn=rial(mn), mx=rial(toman_of(u))), cancel_kb("wal"))
+    set_state(u["_id"], {"step": "wd_card", "amt": n})
+    send(chat, WD_CARD, cancel_kb("wal"))
+
+
+def wd_got_card(u, chat, text, st):
+    card_no = re.sub(r"\D", "", text.translate(FA_DIGITS))
+    if len(card_no) != 16:
+        return send(chat, E_CARD, cancel_kb("wal"))
+    fee = int(S("withdraw_fee"))
+    st.update(step="wd_ok", card=card_no, fee=fee)
+    set_state(u["_id"], st)
+    send(chat, rtl(WD_CONFIRM.format(amt=rial(st["amt"]), fee=rial(fee), net=rial(st["amt"] - fee), card=card_no)),
+         [[B(BTN_OK, "wdok", "success"), B(B_CANCEL, "wal", "danger")]])
+
+
+def wd_confirm(cq, u, chat, mid):
+    before = db.users.find_one_and_update({"_id": u["_id"], "state.step": "wd_ok"}, {"$set": {"state": None}})
+    if not before:
+        return ans(cq, E_EXPIRED, True)
+    st = before["state"]
+    if not take_toman(u["_id"], st["amt"]):             # مبلغ از همین لحظه کنار گذاشته می‌شود
+        return ans(cq, E_POOR_SHORT, True)
+    ans(cq)
+    net = st["amt"] - st["fee"]
+    pid = db.pays.insert_one({"uid": u["_id"], "kind": "wd", "toman": st["amt"], "fee": st["fee"],
+                              "card": st["card"], "status": "pending", "t": time.time()}).inserted_id
+    for a in ADMINS:
+        send(a, ADM_WD.format(uid=u["_id"], name=esc(u["name"]), net=rial(net), amt=rial(st["amt"]),
+                              card=st["card"]), admin_kb(pid))
+    view(chat, mid, WD_SENT, back_kb())
+
+
+def admin_pay(cq, cmd, pid):
+    new = "done" if cmd == "pa" else "rejected"
+    p = db.pays.find_one_and_update({"_id": oid(pid), "status": "pending"},
+                                    {"$set": {"status": new, "by": cq["from"]["id"], "t2": time.time()}})
+    if not p:
+        return ans(cq, ADM_SEEN, True)
+    ans(cq)
+    ok, uid, kind = new == "done", p["uid"], p["kind"]
+    if kind == "dep":
+        if ok:
+            add_toman(uid, p["toman"])
+        send(uid, DEP_DONE.format(toman=rial(p["toman"])) if ok else DEP_REJ)
+    elif kind == "wd":
+        if not ok:
+            add_toman(uid, p["toman"])
+        send(uid, WD_DONE.format(net=rial(p["toman"] - p["fee"])) if ok else WD_REJ.format(amt=rial(p["toman"])))
+    elif kind == "buy":                                 # درخواست‌های باقی‌مانده از سیستم قبلی
+        if ok:
+            add_coins(uid, p["coins"])
+        send(uid, OLD_BUY_DONE.format(coins=fmt(p["coins"])) if ok else DEP_REJ)
+    elif kind == "sell":
+        if not ok:
+            add_coins(uid, p["coins"])
+        send(uid, OLD_SELL_DONE if ok else OLD_SELL_REJ.format(qty=fmt(p["coins"])))
+    m = cq.get("message") or {}
+    if m:
+        view(m["chat"]["id"], m["message_id"], esc(m.get("text")) + "\n\n" + (ADM_DONE if ok else ADM_REJECTED), [])
+
+
+# ======================= بازار: فروش =======================
+def sell_home(u, chat, mid):
+    mn = S("min_sell")
+    if not MONGO_URI:
+        return view(chat, mid, MK_OFF, back_kb())
+    if spendable(u) < mn:
+        return view(chat, mid, rtl(SELL_E_POOR.format(mn=fmt(mn), mx=fmt(spendable(u)))),
+                    [[B(BTN_MY_ADS, "mine_ads")]] + back_kb())
+    set_state(u["_id"], {"step": "sell_qty"})
+    view(chat, mid, rtl(SELL_HOME.format(mn=fmt(mn), mx=fmt(spendable(u)))),
+         [[B(BTN_MY_ADS, "mine_ads")]] + cancel_kb("home"))
+
+
+def sell_got_qty(u, chat, n):
+    mn, mx = S("min_sell"), spendable(u)
+    if n != int(n) or not mn <= n <= mx + 1e-9:
+        return send(chat, SELL_E_QTY.format(mn=fmt(mn), mx=fmt(mx)), cancel_kb("home"))
+    set_state(u["_id"], {"step": "sell_price", "qty": int(n)})
+    send(chat, rtl(SELL_PRICE.format(qty=int(n))), cancel_kb("home"))
+
+
+def sell_got_price(u, chat, text, st):
+    price = parse_toman(text)
+    if not price:
+        return send(chat, SELL_E_PRICE, cancel_kb("home"))
+    st.update(step="sell_ok", price=price)
+    set_state(u["_id"], st)
+    send(chat, rtl(SELL_CONFIRM.format(qty=st["qty"], price=rial(price), each=rial(price / st["qty"]))),
+         [[B(BTN_OK, "sok", "success"), B(B_CANCEL, "home", "danger")]])
+
+
+def sell_confirm(cq, u, chat, mid):
+    before = db.users.find_one_and_update({"_id": u["_id"], "state.step": "sell_ok"}, {"$set": {"state": None}})
+    if not before:
+        return ans(cq, E_EXPIRED, True)
+    st = before["state"]
+    if db.market.count_documents({"seller": u["_id"], "status": "open"}) >= MAX_ACTIVE:
+        return ans(cq, E_MAX_ADS.format(n=MAX_ACTIVE), True)
+    if not spend(u, st["qty"]):                         # سکه تا فروش یا لغو نزد ربات می‌ماند
+        return ans(cq, E_POOR_SHORT, True)
+    db.market.insert_one({"seller": u["_id"], "qty": st["qty"], "price": st["price"],
+                          "each": st["price"] / st["qty"], "status": "open", "t": time.time()})
+    ans(cq)
+    view(chat, mid, SELL_DONE, [[B(BTN_MY_ADS, "mine_ads"), B(B_BACK, "home")]])
+
+
+def my_ads(u, chat, mid):
+    ads = list(db.market.find({"seller": u["_id"], "status": "open"}).sort("t", -1))
+    rows = [f"{i}. {a['qty']} سکه · {rial(a['price'])} تومان" for i, a in enumerate(ads, 1)]
+    kb = [[B(BTN_DEL_AD.format(i=i), f"mx:{a['_id']}", "danger")] for i, a in enumerate(ads, 1)]
+    view(chat, mid, rtl(MY_ADS + ("\n".join(rows) or NO_MY_ADS)), kb + back_kb())
+
+
+def ad_cancel(cq, u, chat, mid, aid):
+    a = db.market.find_one_and_update({"_id": oid(aid), "seller": u["_id"], "status": "open"},
+                                      {"$set": {"status": "cancelled"}})
+    if a:
+        add_coins(u["_id"], a["qty"])
+        ans(cq, AD_CANCELLED.format(qty=a["qty"]), True)
+    else:
+        ans(cq, AD_GONE, True)
+    my_ads(u, chat, mid)
+
+
+# ======================= بازار: خرید =======================
+def market(u, chat, mid, page=0):
+    q = {"status": "open", "seller": {"$ne": u["_id"]}}
+    total = db.market.count_documents(q)
+    page = max(0, min(page, (total - 1) // PAGE))
+    ads = db.market.find(q).sort([("each", 1), ("t", 1)]).skip(page * PAGE).limit(PAGE)
+    kb = [[B(f"{a['qty']} سکه · {rial(a['price'])} تومان", f"ad:{a['_id']}", "primary")] for a in ads]
+    nav = [B(BTN_PREV, f"mk:{page - 1}")] if page > 0 else []
+    if (page + 1) * PAGE < total:
+        nav.append(B(BTN_NEXT, f"mk:{page + 1}"))
+    view(chat, mid, rtl(MARKET.format(toman=rial(toman_of(u))) + ("" if total else "\n\n" + MARKET_EMPTY)),
+         kb + ([nav] if nav else []) + [[B(BTN_DEPOSIT, "dep", "success")]] + back_kb())
+
+
+def ad_page(u, chat, mid, aid):
+    a = db.market.find_one({"_id": oid(aid), "status": "open"})
+    if not a or a["seller"] == u["_id"]:
+        return view(chat, mid, AD_GONE, [[B(B_BACK, "mk:0")]])
+    view(chat, mid, rtl(AD.format(qty=a["qty"], price=rial(a["price"]), each=rial(a["each"]),
+                                  toman=rial(toman_of(u)))),
+         [[B(BTN_BUY_NOW, f"mb:{a['_id']}", "success"), B(B_BACK, "mk:0")]])
+
+
+def ad_buy(cq, u, chat, mid, aid):
+    uid = u["_id"]
+    # اول آگهی قفل می‌شود تا دو نفر نتوانند همزمان بخرند
+    a = db.market.find_one_and_update({"_id": oid(aid), "status": "open", "seller": {"$ne": uid}},
+                                      {"$set": {"status": "sold", "buyer": uid, "t2": time.time()}})
+    if not a:
+        return ans(cq, AD_GONE, True)
+    if not take_toman(uid, a["price"]):
+        db.market.update_one({"_id": a["_id"]}, {"$set": {"status": "open"}, "$unset": {"buyer": "", "t2": ""}})
+        return ans(cq, NO_TOMAN, True)
+    add_coins(uid, a["qty"])
+    add_toman(a["seller"], a["price"])
+    ans(cq)
+    send(a["seller"], AD_SOLD.format(qty=a["qty"], price=rial(a["price"])))
+    view(chat, mid, AD_BOUGHT.format(qty=a["qty"], price=rial(a["price"])), [[B(BTN_MARKET, "mk:0")]] + back_kb())

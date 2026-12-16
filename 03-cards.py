@@ -19,13 +19,15 @@ def rtl(text):
 
 def menu_text(u):
     hold = HOLD_LINE.format(hold=fmt(u["hold"])) if u.get("hold") else ""
-    return rtl(MENU.format(name=esc(u["name"]), coins=fmt(u["coins"]), hold=hold))
+    return rtl(MENU.format(name=esc(u["name"]), coins=fmt(u["coins"]), hold=hold,
+                           toman=rial(u.get("toman", 0))))
 
 
 def menu_kb():
     return [[B(B_EARN, "earn", "success"), B(B_ORDER, "new", "primary")],
-            [B(B_ACCOUNT, "acc"), B(B_ORDERS, "my")],
-            [B(B_REF, "ref"), B(B_BUY, "buy")]]
+            [B(B_BUY, "mk:0", "success"), B(B_SELL, "sell", "danger")],
+            [B(B_WALLET, "wal"), B(B_ACCOUNT, "acc")],
+            [B(B_ORDERS, "my"), B(B_REF, "ref")]]
 
 
 def back_kb():

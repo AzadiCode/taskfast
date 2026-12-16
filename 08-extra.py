@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# 08-extra.py — کانال/گروه‌های ادمین‌شده، عضویت اجباری، جمع‌آوری سکه، معدن، حساب، انتقال، خرید و فروش
+# 08-extra.py — کانال/گروه‌های ادمین‌شده، عضویت اجباری، جمع‌آوری سکه، معدن، حساب، انتقال
 from urllib.parse import quote
 
 FA_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
@@ -110,7 +110,8 @@ def show_task(u, chat, mid):
     o = pick_task(u)
     if not o:
         return view(chat, mid, TASK_NONE, [[B(BTN_MINE, "mine", "success")], [B(B_BACK, "earn")]])
-    view(chat, mid, rtl(TASK.format(title=esc(o["title"]), reward=fmt(reward_of(o)))),
+    view(chat, mid, rtl(TASK.format(title=esc(o["title"]), reward=fmt(reward_of(o)), days=fmt(S("hold_days")),
+                                penalty=fmt(S("leave_penalty")))),
          [[U(BTN_GO["join"], link_of(o), "primary")],
           [B(BTN_JOINED, f"jc:{o['_id']}", "success"), B(BTN_NEXT, f"jn:{o['_id']}")],
           [B(B_BACK, "earn")]])
@@ -194,8 +195,8 @@ def account(u, chat, mid):
     strikes = STRIKES_LINE.format(s=u["strikes"], limit=STRIKE_LIMIT) if u.get("strikes") else ""
     active = db.orders.count_documents({"owner": u["_id"], "status": "active"})
     view(chat, mid, rtl(ACCOUNT.format(id=u["_id"], coins=fmt(u["coins"]), hold=hold, refs=u.get("refs", 0),
-                                       tasks=u.get("tasks", 0), active=active, strikes=strikes)),
-         [[B(BTN_TRANSFER, "tr"), B(BTN_SELL, "sell")], [B(BTN_HELP, "help")], [B(B_BACK, "home")]])
+                                       tasks=u.get("tasks", 0), toman=rial(u.get("toman", 0)), active=active, strikes=strikes)),
+         [[B(BTN_TRANSFER, "tr"), B(B_WALLET, "wal")], [B(BTN_HELP, "help")], [B(B_BACK, "home")]])
 
 
 def ref_page(u, chat, mid):
@@ -207,7 +208,7 @@ def ref_page(u, chat, mid):
 
 
 def help_page(chat, mid):
-    view(chat, mid, rtl(HELP.format(rj=fmt(S("join_reward")), cost=fmt(S("order_cost")), hold=f"{HOLD_HOURS:g}",
+    view(chat, mid, rtl(HELP.format(rj=fmt(S("join_reward")), cost=fmt(S("order_cost")), days=fmt(S("hold_days")),
                                     penalty=fmt(S("leave_penalty")), limit=STRIKE_LIMIT)), [[B(B_BACK, "acc")]])
 
 
@@ -255,111 +256,3 @@ def transfer_confirm(cq, u, chat, mid):
     ans(cq, TR_DONE)
     send(st["to"], TR_GOT.format(name=esc(u["name"]), recv=fmt(st["recv"])))
     view(chat, mid, TR_DONE, [[B(B_BACK, "acc")]])
-
-
-# ======================= خرید سکه =======================
-def buy_home(u, chat, mid):
-    price = S("buy_price")
-    if price <= 0 or not S("card") or not ADMINS:
-        return view(chat, mid, BUY_OFF, back_kb())
-    mn = S("min_buy")
-    set_state(u["_id"], {"step": "buy_qty"})
-    packs = [n for n in (50, 100, 250, 500) if n >= mn][:4] or [int(mn)]
-    view(chat, mid, rtl(BUY_HOME.format(price=rial(price), min=fmt(mn))),
-         [[B(f"{n} سکه · {rial(n * price)} ریال", f"bq:{n}", "primary")] for n in packs] + back_kb())
-
-
-def buy_pick(u, chat, mid, n):
-    mn = S("min_buy")
-    if n < mn:
-        return send(chat, BUY_E_MIN.format(min=fmt(mn)))
-    amount = int(round(n * S("buy_price")))
-    pid = db.pays.insert_one({"uid": u["_id"], "kind": "buy", "coins": n, "rial": amount,
-                              "status": "wait", "t": time.time()}).inserted_id
-    set_state(u["_id"], {"step": "rcpt", "pid": pid})
-    view(chat, mid, rtl(BUY_PAY.format(coins=fmt(n), rial=rial(amount), card=esc(S("card")),
-                                       name=esc(S("card_name")) or "—")), [[B(B_CANCEL, "home", "danger")]])
-
-
-def got_receipt(u, chat, msg, st):
-    p = db.pays.find_one_and_update({"_id": st.get("pid"), "uid": u["_id"], "status": "wait"},
-                                    {"$set": {"status": "pending"}})
-    set_state(u["_id"], None)
-    if not p:
-        return send(chat, menu_text(u), menu_kb())
-    kb = [[B(BTN_APPROVE, f"pa:{p['_id']}", "success"), B(BTN_REJECT, f"pr:{p['_id']}", "danger")]]
-    for a in ADMINS:
-        tg("copyMessage", chat_id=a, from_chat_id=chat, message_id=msg["message_id"])
-        send(a, ADM_BUY.format(uid=u["_id"], name=esc(u["name"]), coins=fmt(p["coins"]), rial=rial(p["rial"])), kb)
-    send(chat, BUY_SENT, back_kb())
-
-
-# ======================= فروش سکه =======================
-def sell_home(u, chat, mid):
-    price = S("sell_price")
-    if price <= 0 or not ADMINS:
-        return view(chat, mid, SELL_OFF, [[B(B_BACK, "acc")]])
-    set_state(u["_id"], {"step": "sell_qty"})
-    view(chat, mid, rtl(SELL_HOME.format(price=rial(price), min=fmt(S("min_sell")), mx=fmt(spendable(u)))),
-         [[B(B_CANCEL, "acc", "danger")]])
-
-
-def sell_got_qty(u, chat, n):
-    mn, mx = S("min_sell"), spendable(u)
-    n = round(n, 2)
-    if not mn <= n <= mx + 1e-9:
-        return send(chat, SELL_E_QTY.format(min=fmt(mn), mx=fmt(mx)))
-    set_state(u["_id"], {"step": "sell_card", "qty": n})
-    send(chat, rtl(SELL_CARD.format(rial=rial(n * S("sell_price")))), [[B(B_CANCEL, "acc", "danger")]])
-
-
-def sell_got_card(u, chat, text, st):
-    card_no = re.sub(r"\D", "", text.translate(FA_DIGITS))
-    if len(card_no) != 16:
-        return send(chat, SELL_E_CARD)
-    st.update(step="sell_ok", card=card_no)
-    set_state(u["_id"], st)
-    send(chat, rtl(SELL_CONFIRM.format(qty=fmt(st["qty"]), rial=rial(st["qty"] * S("sell_price")), card=card_no)),
-         [[B(BTN_OK, "sok", "success"), B(B_CANCEL, "acc", "danger")]])
-
-
-def sell_confirm(cq, u, chat, mid):
-    before = db.users.find_one_and_update({"_id": u["_id"], "state.step": "sell_ok"}, {"$set": {"state": None}})
-    if not before:
-        return ans(cq, E_EXPIRED, True)
-    st = before["state"]
-    if not spend(u, st["qty"]):                         # سکه از همین لحظه کنار گذاشته می‌شود
-        return ans(cq, E_POOR_SHORT, True)
-    ans(cq)
-    amount = int(round(st["qty"] * S("sell_price")))
-    pid = db.pays.insert_one({"uid": u["_id"], "kind": "sell", "coins": st["qty"], "rial": amount, "card": st["card"],
-                              "status": "pending", "t": time.time()}).inserted_id
-    kb = [[B(BTN_APPROVE, f"pa:{pid}", "success"), B(BTN_REJECT, f"pr:{pid}", "danger")]]
-    for a in ADMINS:
-        send(a, ADM_SELL.format(uid=u["_id"], name=esc(u["name"]), coins=fmt(st["qty"]), rial=rial(amount),
-                                card=st["card"]), kb)
-    view(chat, mid, SELL_SENT, back_kb())
-
-
-# ======================= تأیید/رد مدیر (خرید و فروش) =======================
-def admin_pay(cq, cmd, pid):
-    new = "done" if cmd == "pa" else "rejected"
-    p = db.pays.find_one_and_update({"_id": oid(pid), "status": "pending"},
-                                    {"$set": {"status": new, "by": cq["from"]["id"], "t2": time.time()}})
-    if not p:
-        return ans(cq, ADM_SEEN, True)
-    ans(cq)
-    if p["kind"] == "buy":
-        if new == "done":
-            add_coins(p["uid"], p["coins"])
-            send(p["uid"], BUY_DONE_USER.format(coins=fmt(p["coins"])))
-        else:
-            send(p["uid"], BUY_REJ_USER)
-    elif new == "done":
-        send(p["uid"], SELL_PAID_USER.format(rial=rial(p["rial"])))
-    else:
-        add_coins(p["uid"], p["coins"])
-        send(p["uid"], SELL_REJ_USER.format(qty=fmt(p["coins"])))
-    m = cq.get("message") or {}
-    if m:
-        view(m["chat"]["id"], m["message_id"], esc(m.get("text")) + "\n\n" + (ADM_DONE if new == "done" else ADM_REJECTED), [])

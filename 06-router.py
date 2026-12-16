@@ -35,12 +35,16 @@ def on_message(msg):
         return tr_got_id(u, chat, text)
     if step == "tr_amt" and num:
         return tr_got_amt(u, chat, num, st)
-    if step == "buy_qty" and num:
-        return buy_pick(u, chat, None, int(num) if num == int(num) else num)
     if step == "sell_qty" and num:
         return sell_got_qty(u, chat, num)
-    if step == "sell_card":
-        return sell_got_card(u, chat, text, st)
+    if step == "sell_price":
+        return sell_got_price(u, chat, text, st)
+    if step == "dep_amt":
+        return dep_got_amt(u, chat, text)
+    if step == "wd_amt":
+        return wd_got_amt(u, chat, text)
+    if step == "wd_card":
+        return wd_got_card(u, chat, text, st)
     send(chat, menu_text(u), menu_kb())
 
 
@@ -75,6 +79,12 @@ def on_callback(cq):
         return transfer_confirm(cq, u, chat, mid)
     if cmd == "sok":
         return sell_confirm(cq, u, chat, mid)
+    if cmd == "wdok":
+        return wd_confirm(cq, u, chat, mid)
+    if cmd == "mb":
+        return ad_buy(cq, u, chat, mid, arg)
+    if cmd == "mx":
+        return ad_cancel(cq, u, chat, mid, arg)
     ans(cq)
     if cmd == "home":
         set_state(uid, None)
@@ -103,12 +113,24 @@ def on_callback(cq):
         help_page(chat, mid)
     elif cmd == "tr":
         tr_home(u, chat, mid)
-    elif cmd == "buy":
-        buy_home(u, chat, mid)
-    elif cmd == "bq" and parse_num(arg):
-        buy_pick(u, chat, mid, parse_num(arg))
+    elif cmd == "mk":
+        set_state(uid, None)
+        market(u, chat, mid, int(arg) if arg.isdigit() else 0)
+    elif cmd == "ad":
+        ad_page(u, chat, mid, arg)
     elif cmd == "sell":
+        set_state(uid, None)
         sell_home(u, chat, mid)
+    elif cmd == "mine_ads":
+        set_state(uid, None)
+        my_ads(u, chat, mid)
+    elif cmd == "wal":
+        set_state(uid, None)
+        wallet(u, chat, mid)
+    elif cmd == "dep":
+        dep_home(u, chat, mid)
+    elif cmd == "wd":
+        wd_home(u, chat, mid)
 
 
 @app.post("/hook")
@@ -125,8 +147,10 @@ def hook():
             on_reaction(up["message_reaction"])
         elif "message_reaction_count" in up:
             on_reaction_count(up["message_reaction_count"])
+        elif "chat_member" in up:
+            on_chat_member(up["chat_member"])
         elif "my_chat_member" in up:
-            on_my_chat_member(up["my_chat_member"])
+            on_my_chat_member(up["my_chat_member", "chat_member"])
     except Exception:
         log.exception("update")
     kick()
@@ -170,5 +194,5 @@ def boot():
     init_db()
     tg("setWebhook", url=BASE_URL + "/hook", secret_token=HOOK_SECRET,
        allowed_updates=["message", "callback_query", "message_reaction", "message_reaction_count",
-                        "my_chat_member"])
+                        "my_chat_member", "chat_member"])
     tg("setMyCommands", commands=[{"command": "start", "description": "منوی اصلی"}, {"command": "help", "description": "راهنما"}])

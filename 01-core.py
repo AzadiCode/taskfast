@@ -20,7 +20,7 @@ CHANNEL = env("TASKS_CHANNEL")                         # کانال تسک‌ه�
 ADMINS = {int(x) for x in re.findall(r"\d+", env("ADMIN_IDS"))}
 
 REACT_ENABLED = env("REACT_ENABLED") == "1"             # ریکشن تا اطلاع ثانوی غیرفعال است
-HOLD_HOURS = float(env("HOLD_HOURS", "24"))             # بازبینی خروج از کانال / برداشتن ریکشن
+CHECK_HOURS = float(env("CHECK_HOURS", "6"))            # فاصله‌ی بازبینی خروج از کانال
 STRIKE_LIMIT = int(env("STRIKE_LIMIT", "9"))
 DAILY_TASKS = int(env("DAILY_TASKS", "60"))
 MAX_QTY = int(env("MAX_QTY", "500"))
@@ -51,14 +51,16 @@ DEFAULTS = {
     "start_bonus": 5,        # هدیه‌ی استارت
     "ref_bonus": 5,          # پاداش دعوت
     "commission": 0.1,       # پورسانت دعوت‌کننده از هر عضویت دوستش
-    "worker_rate": 0.2,      # تولید روزانه‌ی هر کارگر
+    "worker_rate": 0.1,      # تولید روزانه‌ی هر کارگر
     "mine_cap": 10,          # گنجایش معدن
     "max_workers": 25,       # سقف کارگران
     "transfer_fee": 5,       # کارمزد انتقال (درصد)
     "min_transfer": 1,
-    "buy_price": 0,          # قیمت خرید هر سکه (ریال)؛ صفر = غیرفعال
-    "sell_price": 0,         # قیمت فروش هر سکه (ریال)؛ صفر = غیرفعال
-    "min_buy": 10, "min_sell": 10,
+    "hold_days": 7,          # مدت ماندن اجباری در کانال (روز)
+    "min_sell": 10,          # حداقل سکه برای فروش در بازار
+    "min_deposit": 1000,     # تومان
+    "min_withdraw": 100000,  # تومان
+    "withdraw_fee": 3000,    # تومان (از مبلغ برداشت کم می‌شود)
     "card": "", "card_name": "",
     "force": [],             # کانال‌های عضویت اجباری
 }
@@ -166,7 +168,7 @@ def get_user(u):
     if doc:
         return doc
     doc = {"_id": uid, "name": (u.get("first_name") or "دوست")[:30], "coins": S("start_bonus"), "hold": 0,
-           "strikes": 0, "tasks": 0, "refs": 0, "joined": time.time(),
+           "strikes": 0, "tasks": 0, "toman": 0, "refs": 0, "joined": time.time(),
            "mine_at": time.time(), "mine_acc": 0}
     try:
         db.users.insert_one(dict(doc))
@@ -216,3 +218,4 @@ def init_db():
     db.orders.create_index([("owner", 1), ("status", 1)])
     db.orders.create_index([("status", 1), ("mode", 1), ("t", 1)])
     db.chats.create_index([("by", 1), ("admin", 1)])
+    db.market.create_index([("status", 1), ("each", 1), ("t", 1)])
