@@ -92,7 +92,7 @@ def pick_task(u):
     skip = list(u.get("skip") or [])
     base = {"status": "active", "mode": "join", "left": {"$gt": 0}, "owner": {"$ne": uid}}
     for ex, reset in ((done + skip, False), (done, True)):
-        for o in db.orders.find({**base, "_id": {"$nin": ex}}).sort("t", 1).limit(5):
+        for o in db.orders.find({**base, "_id": {"$nin": ex}}).sort("t", 1).limit(30):
             ok = is_member(o["chat_id"], uid)
             if ok is False:
                 if reset:
@@ -106,8 +106,21 @@ def pick_task(u):
     return None
 
 
+def pick_other(u):
+    """وقتی سفارش قابل انجامی نمانده: سفارش خود کاربر، عضو بوده‌ها و انجام‌شده‌ها هم نمایش داده می‌شوند."""
+    uid = u["_id"]
+    done = [d["cid"] for d in db.done.find({"uid": uid}, {"cid": 1})]
+    q = {"status": "active", "mode": "join", "left": {"$gt": 0}}
+    all_o = [o for o in db.orders.find(q).sort("t", 1) if o["owner"] == uid or o["_id"] in done]
+    if not all_o:
+        return None
+    skip = list(u.get("skip") or [])
+    # اول ندیده‌ها؛ اگر همه دیده شده‌اند، قدیمی‌ترین دیده‌شده (تا «بعدی» بچرخد)
+    return min(all_o, key=lambda o: skip.index(o["_id"]) + 1 if o["_id"] in skip else 0)
+
+
 def show_task(u, chat, mid):
-    o = pick_task(u)
+    o = pick_task(u) or pick_other(u)
     if not o:
         return view(chat, mid, TASK_NONE, [[B(BTN_MINE, "mine", "success")], [B(B_BACK, "earn")]])
     view(chat, mid, rtl(TASK.format(title=esc(o["title"]), reward=fmt(reward_of(o)), days=fmt(S("hold_days")),
@@ -120,7 +133,7 @@ def show_task(u, chat, mid):
 def task_next(u, chat, mid, skip_id=None):
     o = oid(skip_id) if skip_id else None
     if o:
-        sk = (u.get("skip") or [])[-29:] + [o]
+        sk = [x for x in (u.get("skip") or []) if x != o][-29:] + [o]
         db.users.update_one({"_id": u["_id"]}, {"$set": {"skip": sk}})
         u["skip"] = sk
     show_task(u, chat, mid)
@@ -131,7 +144,7 @@ def join_claim(cq, u, chat, mid, cid):
     code, ctx = core_claim(u, o)
     if code != "ok":
         ans(cq, CLAIM_ERR.get(code, A_UNAVAIL), True)
-        if code in ("full", "dup", "own", "pending"):
+        if code in ("full", "pending"):
             show_task(u, chat, mid)
         return
     ans(cq, A_PAID.format(reward=fmt(ctx["reward"]), coins=fmt(ctx["u"]["coins"])))

@@ -216,6 +216,9 @@ def ad_cancel(cq, u, chat, mid, aid):
 def market(u, chat, mid, page=0):
     q = {"status": "open", "seller": {"$ne": u["_id"]}}
     total = db.market.count_documents(q)
+    if not total:                                       # آگهی دیگری نیست: آگهی‌های خود کاربر هم دیده می‌شوند
+        q = {"status": "open"}
+        total = db.market.count_documents(q)
     page = max(0, min(page, (total - 1) // PAGE))
     ads = db.market.find(q).sort([("each", 1), ("t", 1)]).skip(page * PAGE).limit(PAGE)
     kb = [[B(f"{a['qty']} سکه · {rial(a['price'])} تومان", f"ad:{a['_id']}", "primary")] for a in ads]
@@ -228,7 +231,7 @@ def market(u, chat, mid, page=0):
 
 def ad_page(u, chat, mid, aid):
     a = db.market.find_one({"_id": oid(aid), "status": "open"})
-    if not a or a["seller"] == u["_id"]:
+    if not a:
         return view(chat, mid, AD_GONE, [[B(B_BACK, "mk:0")]])
     view(chat, mid, rtl(AD.format(qty=a["qty"], price=rial(a["price"]), each=rial(a["each"]),
                                   toman=rial(toman_of(u)))),
@@ -237,6 +240,8 @@ def ad_page(u, chat, mid, aid):
 
 def ad_buy(cq, u, chat, mid, aid):
     uid = u["_id"]
+    if db.market.find_one({"_id": oid(aid), "seller": uid, "status": "open"}):
+        return ans(cq, AD_OWN, True)
     # اول آگهی قفل می‌شود تا دو نفر نتوانند همزمان بخرند
     a = db.market.find_one_and_update({"_id": oid(aid), "status": "open", "seller": {"$ne": uid}},
                                       {"$set": {"status": "sold", "buyer": uid, "t2": time.time()}})

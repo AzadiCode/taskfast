@@ -166,6 +166,7 @@ MARKET = "<b>🛒 بازار سکه</b>\n\nکیف پول شما: <b>{toman}</b> 
 MARKET_EMPTY = "فعلاً آگهی فروشی وجود ندارد."
 AD = "<b>{qty} سکه</b>\nقیمت: <b>{price}</b> تومان\nهر سکه حدود {each} تومان\n\nکیف پول شما: {toman} تومان"
 AD_GONE = "این آگهی دیگر در دسترس نیست."
+AD_OWN = "این آگهی خودتان است."
 NO_TOMAN = "موجودی کیف پول کافی نیست. اول واریز کنید."
 AD_SOLD = "{qty} سکه‌ی شما فروخته شد؛ <b>{price}</b> تومان به کیف پولتان اضافه شد."
 AD_BOUGHT = "خرید انجام شد: {qty} سکه به قیمت {price} تومان."
@@ -188,6 +189,7 @@ A_PAID_WAIT = "{reward} سکه ثبت شد.\nاگر ریکشن نزده باشی
 A_PENDING = "ریکشن شما در حال بررسی است؛ نتیجه برایتان ارسال می‌شود."
 A_DUP = "این تسک را قبلاً انجام داده‌اید."
 A_OWN = "این سفارش خودتان است."
+A_MEMBER = "شما از قبل در این کانال عضو بوده‌اید؛ پاداشی ندارد."
 A_FULL = "ظرفیت این سفارش تمام شده."
 A_BANNED = "به‌خاطر اخطارها، جمع‌آوری سکه برای شما بسته شده."
 A_LIMIT = "سقف امروز پر شده؛ فردا دوباره بیایید."
@@ -196,7 +198,7 @@ A_NO_REACT = "اول روی پست ریکشن بزنید، بعد دوباره �
 A_NO_COUNT = "ریکشن شما هنوز ثبت نشده. چند ثانیه بعد دوباره بزنید."
 A_UNAVAIL = "الان قابل بررسی نیست؛ کمی بعد دوباره بزنید."
 A_OFF = "ریکشن فعلاً غیرفعال است."
-CLAIM_ERR = {"full": A_FULL, "own": A_OWN, "banned": A_BANNED, "dup": A_DUP, "pending": A_PENDING,
+CLAIM_ERR = {"member": A_MEMBER, "full": A_FULL, "own": A_OWN, "banned": A_BANNED, "dup": A_DUP, "pending": A_PENDING,
              "limit": A_LIMIT, "unavail": A_UNAVAIL, "not_member": A_NOT_MEMBER,
              "no_react": A_NO_REACT, "off": A_OFF}
 

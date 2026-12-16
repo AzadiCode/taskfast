@@ -92,7 +92,7 @@ def core_claim(u, o):
         return "banned", None
     prev = db.done.find_one({"uid": uid, "cid": o["_id"]})
     if prev:
-        return ("pending" if prev.get("vcheck") else "dup"), None
+        return ("member" if prev.get("pre") else "pending" if prev.get("vcheck") else "dup"), None
     if db.done.count_documents({"uid": uid, "pre": {"$ne": True}, "t": {"$gt": time.time() - 86400}}) >= DAILY_TASKS:
         return "limit", None
 
