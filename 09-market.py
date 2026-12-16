@@ -24,7 +24,7 @@ def take_toman(uid, n):
 
 
 def money_on():
-    return bool(MONGO_URI and ADMINS)          # بدون دیتابیس دائمی، پول مردم گرفته نمی‌شود
+    return bool(ADMINS)
 
 
 def cancel_kb(back):
@@ -153,8 +153,6 @@ def admin_pay(cq, cmd, pid):
 # ======================= بازار: فروش =======================
 def sell_home(u, chat, mid):
     mn = S("min_sell")
-    if not MONGO_URI:
-        return view(chat, mid, MK_OFF, back_kb())
     if spendable(u) < mn:
         return view(chat, mid, rtl(SELL_E_POOR.format(mn=fmt(mn), mx=fmt(spendable(u)))),
                     [[B(BTN_MY_ADS, "mine_ads")]] + back_kb())
