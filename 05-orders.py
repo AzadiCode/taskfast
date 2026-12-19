@@ -41,6 +41,9 @@ def choose_chat(u, chat, mid, arg):
     if not m:
         db.chats.update_one({"_id": cid}, {"$set": {"admin": False}})
         return view(chat, mid, E_NOT_ADMIN, [[B(B_BACK, "new")]])
+    own = tg("getChatMember", chat_id=cid, user_id=u["_id"])
+    if not own.get("ok") or own["result"].get("status") not in ("creator", "administrator"):
+        return view(chat, mid, E_NOT_OWNER, [[B(B_BACK, "new")]])
     r = tg("getChat", chat_id=cid)
     ch = r.get("result") or {}
     uname = ch.get("username") or ""
@@ -56,25 +59,32 @@ def choose_chat(u, chat, mid, arg):
     ask_qty(u, chat, st, mid)
 
 
-def got_link(u, chat, text, st):
-    """راه جایگزین: آیدی یا لینک کانال/گروه عمومی."""
+def got_link(u, chat, text, st, msg=None):
+    """آیدی کانال عمومی یا یک پست فورواردشده از کانال (برای خصوصی). لینک دعوت خصوصی قابل استفاده نیست."""
     cancel = [[B(B_CANCEL, "home", "danger")]]
-    m = JOIN_RE.match(text)
-    if not m:
-        return send(chat, E_LINK_JOIN, cancel)
-    r = tg("getChat", chat_id="@" + m[1])
+    fo = (msg or {}).get("forward_origin") or {}
+    if fo.get("type") == "channel":
+        ref = fo["chat"]["id"]
+    elif re.search(r"t\.me/(?:\+|joinchat)", text or "", re.I):
+        return send(chat, E_PRIVATE_LINK, cancel)
+    else:
+        m = JOIN_RE.match(text)
+        if not m:
+            return send(chat, E_LINK_JOIN, cancel)
+        ref = "@" + m[1]
+    r = tg("getChat", chat_id=ref)
     if not r.get("ok") or r["result"].get("type") not in ("channel", "supergroup"):
-        return send(chat, E_NOT_FOUND, cancel)
+        return send(chat, E_NOT_ADMIN if fo else E_NOT_FOUND, cancel)
     ch = r["result"]
     if not bot_admin(ch["id"]):
         return send(chat, E_NOT_ADMIN, cancel)
     own = tg("getChatMember", chat_id=ch["id"], user_id=u["_id"])
     if not own.get("ok") or own["result"].get("status") not in ("creator", "administrator"):
         return send(chat, E_NOT_OWNER, cancel)
-    uname = ch.get("username") or m[1]
-    st = {"step": "qty", "type": "join", "mode": "join", "chat_id": ch["id"], "uname": uname,
-          "title": (ch.get("title") or m[1])[:50], "link": f"https://t.me/{uname}"}
-    ask_qty(u, chat, st)
+    db.chats.update_one({"_id": ch["id"]}, {"$set": {"title": (ch.get("title") or "")[:50], "uname": ch.get("username") or "",
+                                                     "admin": True, "type": "channel" if ch["type"] == "channel" else "group",
+                                                     "by": u["_id"], "t": time.time()}}, upsert=True)   # ذخیره برای دفعه‌های بعد
+    choose_chat(u, chat, None, str(ch["id"]))                      # لینک، چک ادمین و مرحله‌ی تعداد
 
 
 def ask_qty(u, chat, st, mid=None):

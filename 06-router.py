@@ -31,7 +31,7 @@ def on_message(msg):
     if step == "rcpt":                                 # رسید پرداخت: عکس، فایل یا متن
         return got_receipt(u, chat, msg, st)
     if step == "link":
-        return got_link(u, chat, text, st)
+        return got_link(u, chat, text, st, msg)
     num = parse_num(text)
     if step in ("qty", "confirm") and num is not None and num == int(num):
         return set_qty(u, chat, None, int(num))
