@@ -42,6 +42,45 @@ def stop_orders(cid):
             send(r["owner"], N_STOPPED.format(title=esc(r["title"]), back=fmt(back)))
 
 
+# ======================= کپچا (ورود اول) =======================
+CAP_ITEMS = [("🍎", "سیب"), ("🚗", "ماشین"), ("🐱", "گربه"), ("⭐", "ستاره"), ("🔑", "کلید"), ("🌙", "ماه"),
+             ("🎈", "بادکنک"), ("🍌", "موز"), ("🏠", "خانه"), ("🐟", "ماهی"), ("🌳", "درخت"), ("⚽", "توپ")]
+
+
+def captcha_ok(u):
+    return u.get("cap_ok", True)                       # کاربران قدیمی دوباره کپچا نمی‌زنند
+
+
+def captcha_send(u, chat, mid=None):
+    if u.get("cap_until", 0) > time.time():
+        return view(chat, mid, CAP_LOCK, [])
+    opts = random.sample(CAP_ITEMS, 4)
+    idx = random.randrange(4)
+    db.users.update_one({"_id": u["_id"]}, {"$set": {"cap": idx}})
+    view(chat, mid, rtl(CAP.format(name=opts[idx][1])), [[B(em, f"cp:{i}") for i, (em, _) in enumerate(opts)]])
+
+
+def captcha_answer(cq, u, chat, mid, arg):
+    if captcha_ok(u):
+        return ans(cq)
+    if u.get("cap_until", 0) > time.time():
+        return ans(cq, CAP_LOCK, True)
+    if u.get("cap") is None or not arg.isdigit() or int(arg) != u["cap"]:
+        bad = u.get("cap_bad", 0) + 1
+        if bad >= 3:                                   # سه اشتباه پشت‌سرهم: پنج دقیقه صبر
+            db.users.update_one({"_id": u["_id"]}, {"$set": {"cap_bad": 0, "cap_until": time.time() + 300}, "$unset": {"cap": ""}})
+            ans(cq, CAP_LOCK, True)
+            return view(chat, mid, CAP_LOCK, [])
+        db.users.update_one({"_id": u["_id"]}, {"$set": {"cap_bad": bad}})
+        ans(cq, CAP_FAIL)
+        return captcha_send(u, chat, mid)
+    db.users.update_one({"_id": u["_id"]}, {"$set": {"cap_ok": True}, "$unset": {"cap": "", "cap_bad": "", "cap_until": ""}})
+    u["cap_ok"] = True
+    ans(cq, CAP_OK)
+    if gate(u, chat, mid):
+        view(chat, mid, menu_text(u), menu_kb())
+
+
 # ======================= عضویت اجباری =======================
 def force_missing(uid):
     lst = S("force")
@@ -62,7 +101,6 @@ def gate(u, chat, mid=None):
         view(chat, mid, rtl(FORCE), kb)
         return False
     db.users.update_one({"_id": u["_id"]}, {"$set": {"fj_until": time.time() + 600}})
-    pay_referrer(u)
     return True
 
 
@@ -74,7 +112,6 @@ def force_check(cq, u, chat, mid):
     if force_missing(u["_id"]):
         return ans(cq, FORCE_FAIL, True)
     db.users.update_one({"_id": u["_id"]}, {"$set": {"fj_until": time.time() + 600}})
-    pay_referrer(u)
     ans(cq, FORCE_OK)
     view(chat, mid, menu_text(u), menu_kb())
 
@@ -123,7 +160,7 @@ def show_task(u, chat, mid):
     o = pick_task(u) or pick_other(u)
     if not o:
         return view(chat, mid, TASK_NONE, [[B(BTN_MINE, "mine", "success")], [B(B_BACK, "earn")]])
-    view(chat, mid, rtl(TASK.format(title=esc(o["title"]), reward=fmt(reward_of(o)), days=fmt(S("hold_days")),
+    view(chat, mid, rtl(TASK.format(title=esc(o["title"]), reward=fmt(reward_of(o)),
                                 penalty=fmt(S("leave_penalty")))),
          [[U(BTN_GO["join"], link_of(o), "primary")],
           [B(BTN_JOINED, f"jc:{o['_id']}", "success"), B(BTN_NEXT, f"jn:{o['_id']}")],
@@ -163,7 +200,7 @@ def mine_init(u):
 def mine_stats(u):
     mine_init(u)
     maxw = max(1, int(S("max_workers")))
-    w = min(maxw, 1 + int(u.get("refs", 0)))
+    w = min(maxw, 1 + int(u.get("refs", 0)) + int(u.get("extra_w", 0)))
     rate = w * S("worker_rate")                                   # سکه در روز
     cap = S("mine_cap")
     pend = min(cap, u.get("mine_acc", 0) + rate * (time.time() - u["mine_at"]) / 86400)
@@ -214,14 +251,14 @@ def account(u, chat, mid):
 
 def ref_page(u, chat, mid):
     link = deep(f"ref_{u['_id']}")
-    view(chat, mid, rtl(REF.format(bonus=fmt(S("ref_bonus")), comm=fmt(S("commission")), refs=u.get("refs", 0),
+    view(chat, mid, rtl(REF.format(bonus=fmt(S("ref_bonus")), toman=rial(S("ref_toman")), n=int(S("ref_tasks")), comm=fmt(S("commission")), refs=u.get("refs", 0),
                                    income=fmt(u.get("ref_income", 0)), link=link)),
          [[U(BTN_SHARE, f"https://t.me/share/url?url={quote(link)}&text={quote(SHARE_TEXT)}", "primary")],
           [B(B_BACK, "home")]])
 
 
 def help_page(chat, mid):
-    view(chat, mid, rtl(HELP.format(rj=fmt(S("join_reward")), cost=fmt(S("order_cost")), days=fmt(S("hold_days")),
+    view(chat, mid, rtl(HELP.format(rj=fmt(S("join_reward")), cost=fmt(S("order_cost")),
                                     penalty=fmt(S("leave_penalty")), limit=STRIKE_LIMIT)), [[B(B_BACK, "acc")]])
 
 

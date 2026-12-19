@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 # 01-core.py — تنظیمات، دیتابیس، API تلگرام
-import os, re, time, html, math, hashlib, logging, threading
+import os, re, time, html, math, random, hashlib, logging, threading
 import requests
 from flask import Flask, request
 from pymongo import MongoClient, ReturnDocument
@@ -49,7 +49,9 @@ DEFAULTS = {
     "owner_refund": 0.5,     # بازگشت به صاحب سفارش بعد از خروج عضو
     "order_cost": 1,         # هزینه‌ی هر عضو برای سفارش‌دهنده
     "start_bonus": 5,        # هدیه‌ی استارت
-    "ref_bonus": 5,          # پاداش دعوت
+    "ref_bonus": 5,          # سکه‌ی دعوت (برای هر دو نفر)
+    "ref_tasks": 5,          # تعداد تسکی که دوست دعوت‌شده باید انجام بدهد تا پاداش دعوت پرداخت شود
+    "ref_toman": 1000,       # تومان دعوت (برای هر دو نفر)؛ 0 = بدون تومان
     "commission": 0.1,       # پورسانت دعوت‌کننده از هر عضویت دوستش
     "worker_rate": 0.1,      # تولید روزانه‌ی هر کارگر
     "mine_cap": 10,          # گنجایش معدن
@@ -169,7 +171,7 @@ def get_user(u):
         return doc
     doc = {"_id": uid, "name": (u.get("first_name") or "دوست")[:30], "coins": S("start_bonus"), "hold": 0,
            "strikes": 0, "tasks": 0, "toman": 0, "refs": 0, "joined": time.time(),
-           "mine_at": time.time(), "mine_acc": 0}
+           "mine_at": time.time(), "mine_acc": 0, "cap_ok": False}
     try:
         db.users.insert_one(dict(doc))
     except DuplicateKeyError:

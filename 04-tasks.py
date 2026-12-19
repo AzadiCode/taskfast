@@ -167,6 +167,8 @@ def post_claim(code, ctx):
     refresh_card(o["_id"])
     if code == "ok":
         pay_commission(ctx["u"], o)
+        if ctx["u"].get("tasks", 0) >= S("ref_tasks"):
+            pay_referrer(ctx["u"])                      # دوست دعوت‌شده تسک‌های لازم را انجام داد
 
 
 def claim(cq, u, cid):                                  # دکمه‌ی «دریافت سکه» روی کارت کانال
@@ -239,15 +241,19 @@ def settle_counts():
 
 
 def pay_referrer(u):
-    """پاداش دعوت: یک بار، وقتی دوست دعوت‌شده شرط عضویت اجباری را پاس کرد. هر دعوت = یک کارگر معدن."""
+    """پاداش دعوت: یک بار، وقتی دوست دعوت‌شده ref_tasks تسک (مثلاً ۵ عضویت) را انجام داد.
+    هر دو نفر: سکه + تومان + یک کارگر معدن."""
     if not u.get("ref") or u.get("ref_paid"):
         return
     if not db.users.find_one_and_update({"_id": u["_id"], "ref_paid": {"$ne": True}}, {"$set": {"ref_paid": True}}):
         return
     bank_mine(u["ref"])                                # تولید تا این لحظه با تعداد کارگران قبلی ثبت شود
-    bonus = S("ref_bonus")
-    db.users.update_one({"_id": u["ref"]}, {"$inc": {"coins": round(bonus, 4), "refs": 1}})
-    send(u["ref"], N_REF.format(bonus=fmt(bonus)))
+    bank_mine(u["_id"])
+    bonus, tm = S("ref_bonus"), int(S("ref_toman"))
+    db.users.update_one({"_id": u["ref"]}, {"$inc": {"coins": round(bonus, 4), "refs": 1, "toman": tm}})
+    db.users.update_one({"_id": u["_id"]}, {"$inc": {"coins": round(bonus, 4), "extra_w": 1, "toman": tm}})
+    send(u["ref"], N_REF.format(bonus=fmt(bonus), toman=rial(tm)))
+    send(u["_id"], N_REF_NEW.format(bonus=fmt(bonus), toman=rial(tm)))
 
 
 def pay_commission(u, o):
@@ -279,7 +285,7 @@ def recheck(rec):
         if refund > 0:
             add_coins(o["owner"], refund)
             send(o["owner"], N_OWNER_LEFT.format(title=esc(o["title"]), refund=fmt(refund)))
-        send(rec["uid"], N_LEFT.format(title=esc(o["title"]), days=fmt(S("hold_days")), penalty=fmt(pen),
+        send(rec["uid"], N_LEFT.format(title=esc(o["title"]), penalty=fmt(pen),
                                        coins=fmt(u["coins"]), s=u["strikes"], limit=STRIKE_LIMIT))
         return
     u = db.users.find_one_and_update({"_id": rec["uid"]}, {"$inc": {"coins": -rec["reward"], "strikes": 1}},

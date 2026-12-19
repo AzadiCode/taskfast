@@ -15,9 +15,13 @@ def on_message(msg):
             if ref != chat and db.users.find_one({"_id": ref}):
                 db.users.update_one({"_id": chat}, {"$set": {"ref": ref}})
                 u["ref"] = ref
+        if not captcha_ok(u):
+            return captcha_send(u, chat)
         if not gate(u, chat):
             return
         return order_home(u, chat) if arg == "order" else send(chat, menu_text(u), menu_kb())
+    if not captcha_ok(u):
+        return captcha_send(u, chat)
     if not gate(u, chat):
         return
     if text == "/help":
@@ -54,6 +58,8 @@ def on_callback(cq):
     uid = u["_id"]
     cmd, _, arg = data.partition(":")
     if cmd == "g":                                     # دکمه‌ی «دریافت سکه» روی کارت کانال
+        if not captcha_ok(u):
+            return ans(cq, A_CAP, True)
         if not force_ok(u):
             return ans(cq, A_FORCE, True)
         return claim(cq, u, arg)
@@ -63,6 +69,11 @@ def on_callback(cq):
     if msg.get("chat", {}).get("type") != "private":
         return ans(cq)
     chat, mid = msg["chat"]["id"], msg["message_id"]
+    if cmd == "cp":
+        return captcha_answer(cq, u, chat, mid, arg)
+    if not captcha_ok(u):
+        ans(cq)
+        return captcha_send(u, chat, mid)
     if cmd == "fj":
         return force_check(cq, u, chat, mid)
     if not gate(u, chat, mid):
@@ -131,6 +142,8 @@ def on_callback(cq):
         dep_home(u, chat, mid)
     elif cmd == "wd":
         wd_home(u, chat, mid)
+    elif cmd == "hist":
+        hist_page(u, chat, mid)
 
 
 @app.post("/hook")
@@ -150,7 +163,7 @@ def hook():
         elif "chat_member" in up:
             on_chat_member(up["chat_member"])
         elif "my_chat_member" in up:
-            on_my_chat_member(up["my_chat_member", "chat_member"])
+            on_my_chat_member(up["my_chat_member"])
     except Exception:
         log.exception("update")
     kick()

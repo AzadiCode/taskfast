@@ -39,7 +39,7 @@ def admin_kb(pid):
 def wallet(u, chat, mid):
     view(chat, mid, rtl(WALLET.format(toman=rial(toman_of(u)), mn=rial(S("min_withdraw")),
                                       fee=rial(S("withdraw_fee")))),
-         [[B(BTN_DEPOSIT, "dep", "success"), B(BTN_WITHDRAW, "wd", "primary")]] + back_kb())
+         [[B(BTN_DEPOSIT, "dep", "success"), B(BTN_WITHDRAW, "wd", "primary")], [B(BTN_HIST, "hist")]] + back_kb())
 
 
 def dep_home(u, chat, mid):
@@ -220,21 +220,20 @@ def market(u, chat, mid, page=0):
         q = {"status": "open"}
         total = db.market.count_documents(q)
     page = max(0, min(page, (total - 1) // PAGE))
-    ads = db.market.find(q).sort([("each", 1), ("t", 1)]).skip(page * PAGE).limit(PAGE)
+    ads = db.market.find(q).sort([("t", -1)]).skip(page * PAGE).limit(PAGE)      # جدیدترین اول؛ مرتب‌سازی بر اساس قیمت نداریم
     kb = [[B(f"{a['qty']} سکه · {rial(a['price'])} تومان", f"ad:{a['_id']}", "primary")] for a in ads]
     nav = [B(BTN_PREV, f"mk:{page - 1}")] if page > 0 else []
     if (page + 1) * PAGE < total:
         nav.append(B(BTN_NEXT, f"mk:{page + 1}"))
     view(chat, mid, rtl(MARKET.format(toman=rial(toman_of(u))) + ("" if total else "\n\n" + MARKET_EMPTY)),
-         kb + ([nav] if nav else []) + [[B(BTN_DEPOSIT, "dep", "success")]] + back_kb())
+         kb + ([nav] if nav else []) + [[B(BTN_DEPOSIT, "dep", "success"), B(BTN_HIST, "hist")]] + back_kb())
 
 
 def ad_page(u, chat, mid, aid):
     a = db.market.find_one({"_id": oid(aid), "status": "open"})
     if not a:
         return view(chat, mid, AD_GONE, [[B(B_BACK, "mk:0")]])
-    view(chat, mid, rtl(AD.format(qty=a["qty"], price=rial(a["price"]), each=rial(a["each"]),
-                                  toman=rial(toman_of(u)))),
+    view(chat, mid, rtl(AD.format(qty=a["qty"], price=rial(a["price"]), toman=rial(toman_of(u)))),
          [[B(BTN_BUY_NOW, f"mb:{a['_id']}", "success"), B(B_BACK, "mk:0")]])
 
 
@@ -255,3 +254,31 @@ def ad_buy(cq, u, chat, mid, aid):
     ans(cq)
     send(a["seller"], AD_SOLD.format(qty=a["qty"], price=rial(a["price"])))
     view(chat, mid, AD_BOUGHT.format(qty=a["qty"], price=rial(a["price"])), [[B(BTN_MARKET, "mk:0")]] + back_kb())
+
+
+# ======================= تاریخچه خرید و فروش =======================
+def jdate(ts):
+    """تاریخ شمسی به وقت ایران: 1405/09/28 14:30"""
+    g = time.gmtime(ts + 12600)
+    gy, gm, gd = g.tm_year, g.tm_mon, g.tm_mday
+    gy2 = gy + 1 if gm > 2 else gy
+    days = (355666 + 365 * gy + (gy2 + 3) // 4 - (gy2 + 99) // 100 + (gy2 + 399) // 400 + gd
+            + (0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334)[gm - 1])
+    jy = -1595 + 33 * (days // 12053)
+    days %= 12053
+    jy += 4 * (days // 1461)
+    days %= 1461
+    if days > 365:
+        jy += (days - 1) // 365
+        days = (days - 1) % 365
+    jm, jd = (1 + days // 31, 1 + days % 31) if days < 186 else (7 + (days - 186) // 30, 1 + (days - 186) % 30)
+    return f"{jy}/{jm:02d}/{jd:02d} {g.tm_hour:02d}:{g.tm_min:02d}"
+
+
+def hist_page(u, chat, mid):
+    uid = u["_id"]
+    rows = []
+    for a in db.market.find({"status": "sold", "$or": [{"seller": uid}, {"buyer": uid}]}).sort("t2", -1).limit(20):
+        tpl = HIST_SELL if a["seller"] == uid else HIST_BUY
+        rows.append(tpl.format(qty=a["qty"], price=rial(a["price"]), date=jdate(a.get("t2") or a["t"])))
+    view(chat, mid, rtl(HIST + ("\n".join(rows) or HIST_EMPTY)), [[B(BTN_MARKET, "mk:0")]] + back_kb())
