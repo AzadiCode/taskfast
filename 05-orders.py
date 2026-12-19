@@ -6,9 +6,15 @@ POST_RE = re.compile(r"^(?:https?://)?(?:t\.me|telegram\.me)/([A-Za-z]\w{3,31})/
 
 def bot_admin(chat_id):
     """عضو ربات در کانال/گروه (None اگر ادمین نباشد)."""
-    r = tg("getChatMember", chat_id=chat_id, user_id=me().get("id"))
-    m = r.get("result") if r.get("ok") else None
-    return m if m and m.get("status") == "administrator" else None
+    for attempt in range(3):                           # بعد از ادمین‌شدن، تلگرام گاهی چند ثانیه دیر به‌روز می‌شود
+        r = tg("getChatMember", chat_id=chat_id, user_id=me().get("id"))
+        m = r.get("result") if r.get("ok") else None
+        if m and m.get("status") in ("administrator", "creator"):
+            return m
+        log.warning("bot_admin %s try=%s me=%s -> %s", chat_id, attempt, me().get("id"), r.get("description") or (m or {}).get("status"))
+        if attempt < 2:
+            time.sleep(1)
+    return None
 
 
 def order_home(u, chat, mid=None):

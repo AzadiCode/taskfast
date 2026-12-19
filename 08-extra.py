@@ -27,7 +27,8 @@ def on_my_chat_member(m):
         if fresh and by:
             u = db.users.find_one({"_id": by}) or {}
             if (u.get("state") or {}).get("step") == "link" and u.get("order_msg"):
-                choose_chat(u, by, u["order_msg"], str(cid))        # همان پیام مرحله 1 ویرایش می‌شود و می‌رود مرحله 2
+                tg("deleteMessage", chat_id=by, message_id=u["order_msg"])      # پیام مرحله 1 پاک می‌شود
+                choose_chat(u, by, None, str(cid))                              # و پیام جدید مرحله 2 (با اعلان) فرستاده می‌شود
             else:
                 send(by, BOT_ADDED.format(title=esc(chat.get("title"))), [[B(BTN_ORDER_THIS, f"oc:{cid}", "primary")]])
     else:
