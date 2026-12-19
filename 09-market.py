@@ -39,7 +39,7 @@ def admin_kb(pid):
 def wallet(u, chat, mid):
     view(chat, mid, rtl(WALLET.format(toman=rial(toman_of(u)), mn=rial(S("min_withdraw")),
                                       fee=rial(S("withdraw_fee")))),
-         [[B(BTN_DEPOSIT, "dep", "success"), B(BTN_WITHDRAW, "wd", "primary")], [B(BTN_HIST, "hist")]] + back_kb())
+         [[B(BTN_DEPOSIT, "dep", "success"), B(BTN_WITHDRAW, "wd", "primary")], [B(BTN_HIST, "hist", "primary")]] + back_kb())
 
 
 def dep_home(u, chat, mid):
@@ -226,7 +226,7 @@ def market(u, chat, mid, page=0):
     if (page + 1) * PAGE < total:
         nav.append(B(BTN_NEXT, f"mk:{page + 1}"))
     view(chat, mid, rtl(MARKET.format(toman=rial(toman_of(u))) + ("" if total else "\n\n" + MARKET_EMPTY)),
-         kb + ([nav] if nav else []) + [[B(BTN_DEPOSIT, "dep", "success"), B(BTN_HIST, "hist")]] + back_kb())
+         kb + ([nav] if nav else []) + [[B(BTN_DEPOSIT, "dep", "success"), B(BTN_HIST, "hist", "primary")]] + back_kb())
 
 
 def ad_page(u, chat, mid, aid):
@@ -281,4 +281,4 @@ def hist_page(u, chat, mid):
     for a in db.market.find({"status": "sold", "$or": [{"seller": uid}, {"buyer": uid}]}).sort("t2", -1).limit(20):
         tpl = HIST_SELL if a["seller"] == uid else HIST_BUY
         rows.append(tpl.format(qty=a["qty"], price=rial(a["price"]), date=jdate(a.get("t2") or a["t"])))
-    view(chat, mid, rtl(HIST + ("\n".join(rows) or HIST_EMPTY)), [[B(BTN_MARKET, "mk:0")]] + back_kb())
+    view(chat, mid, rtl(HIST + ("\n".join(rows) or HIST_EMPTY)), [[B(BTN_MARKET, "mk:0", "success")]] + back_kb())

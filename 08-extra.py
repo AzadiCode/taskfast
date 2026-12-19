@@ -25,7 +25,11 @@ def on_my_chat_member(m):
             data.update(by=by, t=time.time())
         db.chats.update_one({"_id": cid}, {"$set": data}, upsert=True)
         if fresh and by:
-            send(by, BOT_ADDED.format(title=esc(chat.get("title"))), [[B(BTN_ORDER_THIS, f"oc:{cid}", "primary")]])
+            u = db.users.find_one({"_id": by}) or {}
+            if (u.get("state") or {}).get("step") == "link" and u.get("order_msg"):
+                choose_chat(u, by, u["order_msg"], str(cid))        # همان پیام مرحله 1 ویرایش می‌شود و می‌رود مرحله 2
+            else:
+                send(by, BOT_ADDED.format(title=esc(chat.get("title"))), [[B(BTN_ORDER_THIS, f"oc:{cid}", "primary")]])
     else:
         db.chats.update_one({"_id": cid}, {"$set": {"admin": False}})
         stop_orders(cid)
@@ -57,7 +61,7 @@ def captcha_send(u, chat, mid=None):
     opts = random.sample(CAP_ITEMS, 4)
     idx = random.randrange(4)
     db.users.update_one({"_id": u["_id"]}, {"$set": {"cap": idx}})
-    view(chat, mid, rtl(CAP.format(name=opts[idx][1])), [[B(em, f"cp:{i}") for i, (em, _) in enumerate(opts)]])
+    view(chat, mid, rtl(CAP.format(name=opts[idx][1])), [[B(em, f"cp:{i}", "primary") for i, (em, _) in enumerate(opts)]])
 
 
 def captcha_answer(cq, u, chat, mid, arg):
@@ -92,7 +96,7 @@ def force_missing(uid):
 
 
 def gate(u, chat, mid=None):
-    """True = کاربر مجاز است. نتیجه ۱۰ دقیقه کش می‌شود تا ربات کند نشود."""
+    """True = کاربر مجاز است. نتیجه 10 دقیقه کش می‌شود تا ربات کند نشود."""
     if u.get("fj_until", 0) > time.time():
         return True
     miss = force_missing(u["_id"])

@@ -136,7 +136,7 @@ def core_claim(u, o):
 
 
 def schedule_stay(rid):
-    """مهلت ماندن (۷ روز) و زمان اولین بازبینی."""
+    """مهلت ماندن (7 روز) و زمان اولین بازبینی."""
     until = time.time() + S("hold_days") * 86400
     db.done.update_one({"_id": rid}, {"$set": {"until": until, "check_at": min(until, time.time() + CHECK_HOURS * 3600)}})
 
@@ -228,7 +228,7 @@ def settle_counts():
                     finish_claim(rec, o, total, True)
                 elif not due:                                    # رقابت بر سر آخرین اعتبار؛ به صف برمی‌گردد
                     db.done.update_one({"_id": rec["_id"]}, {"$set": {"vcheck": rec["vcheck"]}})
-                elif avail is None and rec.get("tries", 0) < 3:  # صفحه خوانده نشد: تا ۳ بار دوباره
+                elif avail is None and rec.get("tries", 0) < 3:  # صفحه خوانده نشد: تا 3 بار دوباره
                     db.done.update_one({"_id": rec["_id"]}, {"$set": {"vcheck": now + 30}, "$inc": {"tries": 1}})
                 else:
                     finish_claim(rec, o, total, avail is None)   # نخواندن صفحه به نفع کاربر
@@ -241,7 +241,7 @@ def settle_counts():
 
 
 def pay_referrer(u):
-    """پاداش دعوت: یک بار، وقتی دوست دعوت‌شده ref_tasks تسک (مثلاً ۵ عضویت) را انجام داد.
+    """پاداش دعوت: یک بار، وقتی دوست دعوت‌شده ref_tasks تسک (مثلاً 5 عضویت) را انجام داد.
     هر دو نفر: سکه + تومان + یک کارگر معدن."""
     if not u.get("ref") or u.get("ref_paid"):
         return

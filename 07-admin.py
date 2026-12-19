@@ -83,7 +83,7 @@ def admin_command(chat, text, msg):
     elif cmd == "/stats":
         send(chat, f"کاربران: {db.users.count_documents({})}\n"
                    f"سفارش فعال: {db.orders.count_documents({'status': 'active'})}\n"
-                   f"عضویت ۲۴ ساعت: {db.done.count_documents({'t': {'$gt': time.time() - 86400}, 'pre': {'$ne': True}})}\n"
+                   f"عضویت 24 ساعت: {db.done.count_documents({'t': {'$gt': time.time() - 86400}, 'pre': {'$ne': True}})}\n"
                    f"پرداخت در انتظار: {db.pays.count_documents({'status': 'pending'})}\n"
                    f"موجودی تومانی کاربران: {rial(sum(u.get('toman', 0) for u in db.users.find({}, {'toman': 1})))}\n"
                    f"برداشت در انتظار: {rial(sum(p['toman'] for p in db.pays.find({'kind': 'wd', 'status': 'pending'})))}")

@@ -20,12 +20,13 @@ def order_home(u, chat, mid=None):
     bot = me().get("username", "")
     chats = list(db.chats.find({"by": uid, "admin": True}).sort("t", -1).limit(8))
     text = ORDER_HOME.format(coins=fmt(spendable(u)), mx=max_qty(u), cost=fmt(S("order_cost")))
-    kb = [[U(BTN_ADD_CH, f"https://t.me/{bot}?startchannel=true&admin=invite_users"),
-           U(BTN_ADD_GR, f"https://t.me/{bot}?startgroup=true&admin=invite_users")]]
+    kb = [[U(BTN_ADD_CH, f"https://t.me/{bot}?startchannel=true&admin=invite_users", "success"),
+           U(BTN_ADD_GR, f"https://t.me/{bot}?startgroup=true&admin=invite_users", "success")]]
     if chats:
         text += ORDER_PICK
-        kb += [[B(f"{'📣' if c.get('type') == 'channel' else '💬'} {c['title'][:30]}", f"oc:{c['_id']}")] for c in chats]
-    view(chat, mid, rtl(text), kb + back_kb())
+        kb += [[B(f"{'📣' if c.get('type') == 'channel' else '💬'} {c['title'][:30]}", f"oc:{c['_id']}", "primary")] for c in chats]
+    r = view(chat, mid, rtl(text), kb + back_kb())
+    db.users.update_one({"_id": uid}, {"$set": {"order_msg": (r.get("result") or {}).get("message_id") or mid}})
 
 
 def choose_chat(u, chat, mid, arg):
