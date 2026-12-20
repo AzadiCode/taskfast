@@ -164,8 +164,36 @@ def ap_user(chat, mid, uid, note=""):
                           orders=db.orders.count_documents({"owner": uid, "status": "active"}), ref=d.get("ref") or "—")
     kb = [[B(AP_B_COIN, f"ap:c:{uid}", "primary"), B(AP_B_TOMAN, f"ap:tm:{uid}", "primary")],
           [B(AP_B_DM, f"ap:d:{uid}"), B(AP_B_UNBAN if banned else AP_B_BAN1, f"ap:b:{uid}", "success" if banned else "danger")],
+          [B(AP_B_DEL, f"ap:xd:{uid}", "danger")],
           [B(AP_B_REFRESH, f"ap:u:{uid}"), B(B_BACK, "ap:m")]]
     view(chat, mid, text + (f"\n\n{note}" if note else ""), kb)
+
+
+def ap_del_ask(chat, mid, uid):
+    d = db.users.find_one({"_id": uid})
+    if not d:
+        return view(chat, mid, AP_EMPTY, [[B(B_BACK, "ap:m")]])
+    if uid in ADMINS:
+        return ap_user(chat, mid, uid, AP_DEL_ADMIN)
+    view(chat, mid, AP_DEL_ASK.format(name=esc(d.get("name")), id=uid, coins=fmt(d.get("coins", 0)), toman=rial(d.get("toman", 0))),
+         [[B(AP_B_DEL_YES, f"ap:xy:{uid}", "danger")], [B(B_CANCEL, f"ap:u:{uid}")]])
+
+
+def ap_del_do(chat, mid, uid):
+    """حذف کاربر و داده‌هایش. اگر مورد باز مالی/سفارشی دارد، حذف نمی‌شود."""
+    if uid in ADMINS:
+        return ap_user(chat, mid, uid, AP_DEL_ADMIN)
+    open_ = {"سفارش فعال": db.orders.count_documents({"owner": uid, "status": "active"}),
+             "آگهی باز بازار": db.market.count_documents({"seller": uid, "status": {"$ne": "sold"}}),
+             "درخواست مالی در انتظار": db.pays.count_documents({"uid": uid, "status": {"$in": ["pending", "wait"]}})}
+    items = "، ".join(f"{v} {k}" for k, v in open_.items() if v)
+    if items:
+        return ap_user(chat, mid, uid, AP_DEL_BLOCK.format(items=items))
+    db.users.delete_one({"_id": uid})
+    for col, q in ((db.done, {"uid": uid}), (db.orders, {"owner": uid}), (db.tickets, {"uid": uid}),
+                   (db.pays, {"uid": uid}), (db.chats, {"by": uid})):
+        col.delete_many(q)
+    view(chat, mid, AP_DEL_DONE.format(id=uid), [[B(B_BACK, "ap:m")]])
 
 
 def ap_stats(chat, mid):
@@ -295,6 +323,10 @@ def panel_cb(cq, u, arg):
             ap_user(chat, mid, uid, AP_BAN_OFF if was else AP_BAN_ON)
         else:
             ap_user(chat, mid, uid)
+    elif sub == "xd":
+        ap_del_ask(chat, mid, uid)
+    elif sub == "xy":
+        ap_del_do(chat, mid, uid)
     elif sub == "st":
         ap_stats(chat, mid)
     elif sub == "pay":
