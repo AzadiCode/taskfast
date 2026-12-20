@@ -150,7 +150,7 @@ def admin_pay(cq, cmd, pid):
         send(uid, OLD_SELL_DONE if ok else OLD_SELL_REJ.format(qty=fmt(p["coins"])))
     m = cq.get("message") or {}
     if m:
-        view(m["chat"]["id"], m["message_id"], esc(m.get("text")) + "\n\n" + (ADM_DONE if ok else ADM_REJECTED), [])
+        view(m["chat"]["id"], m["message_id"], esc(m.get("text")) + "\n\n" + (ADM_DONE if ok else ADM_REJECTED), [[B(AP_B_PAYS, "ap:pay")]])
 
 
 # ======================= بازار: فروش =======================

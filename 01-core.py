@@ -171,11 +171,13 @@ def get_user(u):
     uid = u["id"]
     doc = db.users.find_one({"_id": uid})
     if doc:
+        if time.time() - doc.get("seen", 0) > 30:                        # آخرین فعالیت (برای آمار آنلاین پنل مدیر)؛ حداکثر هر ۳۰ ثانیه یک نوشتن
+            db.users.update_one({"_id": uid}, {"$set": {"seen": time.time(), "uname": u.get("username") or ""}})
         return doc
     early = db.users.count_documents({}) < S("early_count")            # چند نفر اول هدیه‌ی بیشتر می‌گیرند
     doc = {"_id": uid, "name": (u.get("first_name") or "دوست")[:30], "coins": S("early_bonus" if early else "start_bonus"), "hold": 0,
            "strikes": 0, "tasks": 0, "toman": 0, "refs": 0, "joined": time.time(),
-           "mine_at": time.time(), "mine_acc": 0, "cap_ok": False}
+           "mine_at": time.time(), "mine_acc": 0, "cap_ok": False, "seen": time.time(), "uname": u.get("username") or ""}
     try:
         db.users.insert_one(dict(doc))
     except DuplicateKeyError:

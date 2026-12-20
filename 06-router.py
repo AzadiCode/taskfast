@@ -23,6 +23,8 @@ def on_message(msg):
         if not gate(u, chat):
             return
         return order_home(u, chat) if arg == "order" else send(chat, menu_text(u), menu_kb())
+    if chat in ADMINS and str((u.get("state") or {}).get("step", "")).startswith("ad_"):   # مراحل پنل مدیر (جستجو، تغییر سکه، ارسال همگانی…)
+        return panel_input(chat, msg, u["state"])
     if not captcha_ok(u):
         return captcha_send(u, chat)
     if not gate(u, chat):
@@ -72,6 +74,8 @@ def on_callback(cq):
         return claim(cq, u, arg)
     if cmd in ("pa", "pr") and uid in ADMINS:          # تأیید/رد پرداخت توسط مدیر
         return admin_pay(cq, cmd, arg)
+    if cmd == "ap" and uid in ADMINS:                  # پنل مدیر
+        return panel_cb(cq, u, arg)
     if cmd in ("tkr", "tkc", "tkx") and uid in ADMINS:   # دکمه‌های تیکت برای مدیر
         return tk_admin_cb(cq, cmd, arg)
     msg = cq.get("message") or {}
