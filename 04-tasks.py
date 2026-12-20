@@ -152,10 +152,11 @@ def on_chat_member(m):
         rec = db.done.find_one_and_update({"uid": uid, "cid": {"$in": ids}, "check_at": {"$exists": True}},
                                           {"$unset": {"check_at": ""}})
         if not rec:
-            return
+            break
         if rec.get("until") and time.time() > rec["until"]:
-            continue                                     # مهلت تمام شده؛ خروج آزاد است
+            continue                                     # مهلت تمام شده؛ پایین‌تر با جریمه‌ی کمتر بررسی می‌شود
         recheck(rec)
+    late_leave(uid, ids)
 
 
 def post_claim(code, ctx):
@@ -263,6 +264,35 @@ def pay_commission(u, o):
         db.users.update_one({"_id": u["ref"]}, {"$inc": {"coins": round(c, 4), "ref_income": round(c, 4)}})
 
 
+def apply_leave(rec, o, pen, strike):
+    """جریمه‌ی خروج از کانال/گروه؛ در هر حالت owner_refund به صاحب سفارش برمی‌گردد. متن به کاربر مهلت را لو نمی‌دهد."""
+    inc = {"coins": -round(pen, 4)}
+    if strike:
+        inc["strikes"] = 1
+    u = db.users.find_one_and_update({"_id": rec["uid"]}, {"$inc": inc}, return_document=ReturnDocument.AFTER)
+    refund = S("owner_refund")
+    if refund > 0:
+        add_coins(o["owner"], refund)
+        send(o["owner"], N_OWNER_LEFT.format(title=esc(o["title"]), refund=fmt(refund)))
+    send(rec["uid"], N_LEFT.format(title=esc(o["title"]), penalty=fmt(pen), coins=fmt(u["coins"])))
+
+
+def late_leave(uid, ids):
+    """خروج بعد از مهلت (مثلاً بعد از یک هفته): جریمه‌ی کمتر، بدون اخطار؛ هر عضویت فقط یک بار."""
+    q = {"uid": uid, "cid": {"$in": ids}, "pre": {"$ne": True}, "left": {"$ne": True}, "vcheck": {"$exists": False},
+         "check_at": {"$exists": False}, "until": {"$lte": time.time()}}
+    for rec in list(db.done.find(q)):
+        if not db.done.find_one_and_update({"_id": rec["_id"], "left": {"$ne": True}}, {"$set": {"left": True}}):
+            continue
+        o = db.orders.find_one({"_id": rec["cid"]})
+        if not o or o["mode"] != "join":
+            continue
+        if is_member(o["chat_id"], uid) is not False:    # هنوز عضو است یا نتیجه نامشخص
+            db.done.update_one({"_id": rec["_id"]}, {"$unset": {"left": ""}})
+            continue
+        apply_leave(rec, o, S("late_penalty"), False)
+
+
 def recheck(rec):
     """تا پایان مهلت ماندن: اگر خارج شده، جریمه می‌شود و (برای عضویت) به صاحب سفارش سکه برمی‌گردد."""
     o = db.orders.find_one({"_id": rec["cid"]})
@@ -279,14 +309,8 @@ def recheck(rec):
                                {"$set": {"check_at": min(until, time.time() + CHECK_HOURS * 3600)}})
         return
     if o["mode"] == "join":
-        pen, refund = S("leave_penalty"), S("owner_refund")
-        u = db.users.find_one_and_update({"_id": rec["uid"]}, {"$inc": {"coins": -round(pen, 4), "strikes": 1}},
-                                         return_document=ReturnDocument.AFTER)
-        if refund > 0:
-            add_coins(o["owner"], refund)
-            send(o["owner"], N_OWNER_LEFT.format(title=esc(o["title"]), refund=fmt(refund)))
-        send(rec["uid"], N_LEFT.format(title=esc(o["title"]), penalty=fmt(pen),
-                                       coins=fmt(u["coins"]), s=u["strikes"], limit=STRIKE_LIMIT))
+        db.done.update_one({"_id": rec["_id"]}, {"$set": {"left": True}})
+        apply_leave(rec, o, S("leave_penalty"), True)       # زودتر از مهلت: جریمه‌ی کامل + اخطار
         return
     u = db.users.find_one_and_update({"_id": rec["uid"]}, {"$inc": {"coins": -rec["reward"], "strikes": 1}},
                                      return_document=ReturnDocument.AFTER)

@@ -45,10 +45,13 @@ if not CHANNEL:
 # تنظیمات قابل‌تغییر توسط مدیر با /set (در دیتابیس ذخیره می‌شود)
 DEFAULTS = {
     "join_reward": 0.9,      # پاداش عضویت
-    "leave_penalty": 1,      # جریمه‌ی خروج
+    "leave_penalty": 1,      # جریمه‌ی خروج زودتر از مهلت (hold_days)
+    "late_penalty": 0.5,     # جریمه‌ی خروج بعد از مهلت
     "owner_refund": 0.5,     # بازگشت به صاحب سفارش بعد از خروج عضو
     "order_cost": 1,         # هزینه‌ی هر عضو برای سفارش‌دهنده
     "start_bonus": 5,        # هدیه‌ی استارت
+    "early_count": 20,       # این تعداد کاربر اول هدیه‌ی بیشتر می‌گیرند
+    "early_bonus": 10,       # هدیه‌ی استارت برای آن‌ها
     "ref_bonus": 5,          # سکه‌ی دعوت (برای هر دو نفر)
     "ref_tasks": 5,          # تعداد تسکی که دوست دعوت‌شده باید انجام بدهد تا پاداش دعوت پرداخت شود
     "ref_toman": 1000,       # تومان دعوت (برای هر دو نفر)؛ 0 = بدون تومان
@@ -169,7 +172,8 @@ def get_user(u):
     doc = db.users.find_one({"_id": uid})
     if doc:
         return doc
-    doc = {"_id": uid, "name": (u.get("first_name") or "دوست")[:30], "coins": S("start_bonus"), "hold": 0,
+    early = db.users.count_documents({}) < S("early_count")            # چند نفر اول هدیه‌ی بیشتر می‌گیرند
+    doc = {"_id": uid, "name": (u.get("first_name") or "دوست")[:30], "coins": S("early_bonus" if early else "start_bonus"), "hold": 0,
            "strikes": 0, "tasks": 0, "toman": 0, "refs": 0, "joined": time.time(),
            "mine_at": time.time(), "mine_acc": 0, "cap_ok": False}
     try:

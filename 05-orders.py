@@ -21,7 +21,7 @@ def order_home(u, chat, mid=None):
     """صفحه‌ی ثبت سفارش: موجودی، سقف سفارش، آموزش ادمین‌کردن ربات و لیست کانال/گروه‌های کاربر."""
     uid = u["_id"]
     if db.orders.count_documents({"owner": uid, "status": "active"}) >= MAX_ACTIVE:
-        return view(chat, mid, E_MAX_ACTIVE.format(n=MAX_ACTIVE), back_kb())
+        return view(chat, mid, E_MAX_ACTIVE.format(n=MAX_ACTIVE), [[B(B_ORDERS, "my")]] + back_kb())
     set_state(uid, {"step": "link", "type": "join"})
     bot = me().get("username", "")
     chats = list(db.chats.find({"by": uid, "admin": True}).sort("t", -1).limit(8))
@@ -31,6 +31,7 @@ def order_home(u, chat, mid=None):
     if chats:
         text += ORDER_PICK
         kb += [[B(f"{'📣' if c.get('type') == 'channel' else '💬'} {c['title'][:30]}", f"oc:{c['_id']}", "primary")] for c in chats]
+    kb.append([B(B_ORDERS, "my")])                      # سفارش‌های من داخل همین صفحه است
     r = view(chat, mid, rtl(text), kb + back_kb())
     db.users.update_one({"_id": uid}, {"$set": {"order_msg": (r.get("result") or {}).get("message_id") or mid}})
 
@@ -155,7 +156,7 @@ def my_orders(uid, chat, mid):
                     f"{STATUS[o['status']]} · {o['qty'] - o['left']}/{o['qty']}")
         if o["status"] == "active":
             kb.append([B(BTN_CANCEL_N.format(i=i), f"x:{o['_id']}", "danger")])
-    view(chat, mid, rtl(MY_HEAD + "\n\n".join(rows)), kb + back_kb())
+    view(chat, mid, rtl(MY_HEAD + "\n\n".join(rows)), kb + [[B(B_BACK, "new")]])
 
 
 def cancel_order(cq, uid, chat, mid, cid, sure):

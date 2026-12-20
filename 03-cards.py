@@ -27,7 +27,7 @@ def menu_kb():
     return [[B(B_EARN, "earn", "success"), B(B_ORDER, "new", "primary")],
             [B(B_BUY, "mk:0", "success"), B(B_SELL, "sell", "danger")],
             [B(B_WALLET, "wal"), B(B_ACCOUNT, "acc")],
-            [B(B_ORDERS, "my"), B(B_REF, "ref")]]
+            [B(B_REF, "ref", "success")]]
 
 
 def back_kb():

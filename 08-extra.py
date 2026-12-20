@@ -81,7 +81,7 @@ def captcha_answer(cq, u, chat, mid, arg):
         return captcha_send(u, chat, mid)
     db.users.update_one({"_id": u["_id"]}, {"$set": {"cap_ok": True}, "$unset": {"cap": "", "cap_bad": "", "cap_until": ""}})
     u["cap_ok"] = True
-    ans(cq, CAP_OK)
+    ans(cq, CAP_OK.format(coins=fmt(u["coins"])))
     if gate(u, chat, mid):
         view(chat, mid, menu_text(u), menu_kb())
 
@@ -251,7 +251,7 @@ def ref_page(u, chat, mid):
 
 def help_page(chat, mid):
     view(chat, mid, rtl(HELP.format(rj=fmt(S("join_reward")), cost=fmt(S("order_cost")),
-                                    penalty=fmt(S("leave_penalty")), limit=STRIKE_LIMIT)), [[B(B_BACK, "acc")]])
+                                    mf=fmt(S("market_fee")), mw=rial(S("min_withdraw")))), [[B(B_BACK, "acc")]])
 
 
 # ======================= انتقال سکه =======================

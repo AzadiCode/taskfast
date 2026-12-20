@@ -15,6 +15,9 @@ def on_message(msg):
             if ref != chat and db.users.find_one({"_id": ref}):
                 db.users.update_one({"_id": chat}, {"$set": {"ref": ref}})
                 u["ref"] = ref
+                tm = int(S("ref_toman"))
+                send(ref, N_REF_JOIN.format(name=esc(u["name"]), id=chat, n=int(S("ref_tasks")), bonus=fmt(S("ref_bonus")),
+                                            toman_part=f"، {rial(tm)} تومان" if tm else ""))
         if not captcha_ok(u):
             return captcha_send(u, chat)
         if not gate(u, chat):
