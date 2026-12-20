@@ -7,7 +7,7 @@ NUM_KEYS = {
     "max_workers": "سقف کارگران", "transfer_fee": "کارمزد انتقال (درصد)", "min_transfer": "حداقل انتقال",
     "hold_days": "روزهای ماندن اجباری", "min_sell": "حداقل سکه برای فروش",
     "min_deposit": "حداقل واریز (تومان)", "min_withdraw": "حداقل برداشت (تومان)",
-    "withdraw_fee": "کارمزد برداشت (تومان)",
+    "market_fee": "کارمزد فروش بازار (درصد)",
 }
 TXT_KEYS = {"card": "شماره کارت واریز", "card_name": "نام صاحب کارت"}
 ADMIN_HELP = ("<b>مدیریت</b>\n/settings — مقدارهای فعلی\n/set کلید مقدار — تغییر تنظیم\n"

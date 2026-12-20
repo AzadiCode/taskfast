@@ -148,26 +148,13 @@ def pick_task(u):
     return None
 
 
-def pick_other(u):
-    """وقتی سفارش قابل انجامی نمانده: سفارش خود کاربر، عضو بوده‌ها و انجام‌شده‌ها هم نمایش داده می‌شوند."""
-    uid = u["_id"]
-    done = [d["cid"] for d in db.done.find({"uid": uid}, {"cid": 1})]
-    q = {"status": "active", "mode": "join", "left": {"$gt": 0}}
-    all_o = [o for o in db.orders.find(q).sort("t", 1) if o["owner"] == uid or o["_id"] in done]
-    if not all_o:
-        return None
-    skip = list(u.get("skip") or [])
-    # اول ندیده‌ها؛ اگر همه دیده شده‌اند، قدیمی‌ترین دیده‌شده (تا «بعدی» بچرخد)
-    return min(all_o, key=lambda o: skip.index(o["_id"]) + 1 if o["_id"] in skip else 0)
-
-
 def show_task(u, chat, mid):
-    o = pick_task(u) or pick_other(u)
+    o = pick_task(u)
     if not o:
         return view(chat, mid, TASK_NONE, [[B(BTN_MINE, "mine", "success")], [B(B_BACK, "earn")]])
     view(chat, mid, rtl(TASK.format(title=esc(o["title"]), reward=fmt(reward_of(o)),
                                 penalty=fmt(S("leave_penalty")))),
-         [[U(BTN_GO["join"], link_of(o), "primary")],
+         [[U(BTN_GO_NAMED.format(title=o["title"][:28]), link_of(o), "primary")],
           [B(BTN_JOINED, f"jc:{o['_id']}", "success"), B(BTN_NEXT, f"jn:{o['_id']}")],
           [B(B_BACK, "earn")]])
 
@@ -247,11 +234,11 @@ def mine_collect(cq, u, chat, mid):
 # ======================= حساب و زیرمجموعه =======================
 def account(u, chat, mid):
     hold = HOLD_LINE.format(hold=fmt(u["hold"])) if u.get("hold") else ""
-    strikes = STRIKES_LINE.format(s=u["strikes"], limit=STRIKE_LIMIT) if u.get("strikes") else ""
+    strikes = ""                                        # شمارنده‌ی اخطار نمایش داده نمی‌شود
     active = db.orders.count_documents({"owner": u["_id"], "status": "active"})
     view(chat, mid, rtl(ACCOUNT.format(id=u["_id"], coins=fmt(u["coins"]), hold=hold, refs=u.get("refs", 0),
                                        tasks=u.get("tasks", 0), toman=rial(u.get("toman", 0)), active=active, strikes=strikes)),
-         [[B(BTN_TRANSFER, "tr"), B(B_WALLET, "wal")], [B(BTN_HELP, "help")], [B(B_BACK, "home")]])
+         [[B(BTN_TRANSFER, "tr"), B(B_WALLET, "wal")], [B(BTN_SUP, "sup"), B(BTN_HELP, "help")], [B(B_BACK, "home")]])
 
 
 def ref_page(u, chat, mid):

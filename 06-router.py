@@ -32,6 +32,10 @@ def on_message(msg):
         return got_receipt(u, chat, msg, st)
     if step == "link":
         return got_link(u, chat, text, st, msg)
+    if step == "sup":                                  # پیام پشتیبانی کاربر
+        return sup_got(u, chat, msg, st)
+    if step == "tk_reply" and chat in ADMINS:          # پاسخ مدیر به تیکت
+        return tk_admin_got(u, chat, msg, st)
     num = parse_num(text)
     if step in ("qty", "confirm") and num is not None and num == int(num):
         return set_qty(u, chat, None, int(num))
@@ -65,6 +69,8 @@ def on_callback(cq):
         return claim(cq, u, arg)
     if cmd in ("pa", "pr") and uid in ADMINS:          # تأیید/رد پرداخت توسط مدیر
         return admin_pay(cq, cmd, arg)
+    if cmd in ("tkr", "tkc", "tkx") and uid in ADMINS:   # دکمه‌های تیکت برای مدیر
+        return tk_admin_cb(cq, cmd, arg)
     msg = cq.get("message") or {}
     if msg.get("chat", {}).get("type") != "private":
         return ans(cq)
@@ -144,6 +150,10 @@ def on_callback(cq):
         wd_home(u, chat, mid)
     elif cmd == "hist":
         hist_page(u, chat, mid)
+    elif cmd == "sup":
+        sup_home(u, chat, mid)
+    elif cmd == "tku":                                 # «پاسخ» زیر پیام مدیر: پیام جدید، پاسخ قبلی پاک نمی‌شود
+        sup_home(u, chat, None)
 
 
 @app.post("/hook")

@@ -23,6 +23,11 @@ def take_toman(uid, n):
     return bool(db.users.find_one_and_update({"_id": uid, "toman": {"$gte": n}}, {"$inc": {"toman": -int(n)}}))
 
 
+def sale_net(price):
+    """دریافتی فروشنده بعد از کارمزد بازار."""
+    return int(price * (100 - S("market_fee")) / 100)
+
+
 def money_on():
     return bool(ADMINS)
 
@@ -37,8 +42,7 @@ def admin_kb(pid):
 
 # ======================= کیف پول =======================
 def wallet(u, chat, mid):
-    view(chat, mid, rtl(WALLET.format(toman=rial(toman_of(u)), mn=rial(S("min_withdraw")),
-                                      fee=rial(S("withdraw_fee")))),
+    view(chat, mid, rtl(WALLET.format(toman=rial(toman_of(u)))),
          [[B(BTN_DEPOSIT, "dep", "success"), B(BTN_WITHDRAW, "wd", "primary")], [B(BTN_HIST, "hist", "primary")]] + back_kb())
 
 
@@ -81,13 +85,13 @@ def wd_home(u, chat, mid):
     if toman_of(u) < mn:
         return view(chat, mid, rtl(WD_E_POOR.format(mn=rial(mn), toman=rial(toman_of(u)))), [[B(B_BACK, "wal")]])
     set_state(u["_id"], {"step": "wd_amt"})
-    view(chat, mid, rtl(WD_AMT.format(toman=rial(toman_of(u)), mn=rial(mn), fee=rial(S("withdraw_fee")))),
+    view(chat, mid, rtl(WD_AMT.format(toman=rial(toman_of(u)), mn=rial(mn))),
          cancel_kb("wal"))
 
 
 def wd_got_amt(u, chat, text):
     n, mn = parse_toman(text), S("min_withdraw")
-    if n is None or not mn <= n <= toman_of(u) or n <= S("withdraw_fee"):
+    if n is None or not mn <= n <= toman_of(u):
         return send(chat, WD_E_AMT.format(mn=rial(mn), mx=rial(toman_of(u))), cancel_kb("wal"))
     set_state(u["_id"], {"step": "wd_card", "amt": n})
     send(chat, WD_CARD, cancel_kb("wal"))
@@ -97,10 +101,10 @@ def wd_got_card(u, chat, text, st):
     card_no = re.sub(r"\D", "", text.translate(FA_DIGITS))
     if len(card_no) != 16:
         return send(chat, E_CARD, cancel_kb("wal"))
-    fee = int(S("withdraw_fee"))
+    fee = 0                                             # کارمزد برداشت نداریم
     st.update(step="wd_ok", card=card_no, fee=fee)
     set_state(u["_id"], st)
-    send(chat, rtl(WD_CONFIRM.format(amt=rial(st["amt"]), fee=rial(fee), net=rial(st["amt"] - fee), card=card_no)),
+    send(chat, rtl(WD_CONFIRM.format(net=rial(st["amt"]), card=card_no)),
          [[B(BTN_OK, "wdok", "success"), B(B_CANCEL, "wal", "danger")]])
 
 
@@ -116,8 +120,7 @@ def wd_confirm(cq, u, chat, mid):
     pid = db.pays.insert_one({"uid": u["_id"], "kind": "wd", "toman": st["amt"], "fee": st["fee"],
                               "card": st["card"], "status": "pending", "t": time.time()}).inserted_id
     for a in ADMINS:
-        send(a, ADM_WD.format(uid=u["_id"], name=esc(u["name"]), net=rial(net), amt=rial(st["amt"]),
-                              card=st["card"]), admin_kb(pid))
+        send(a, ADM_WD.format(uid=u["_id"], name=esc(u["name"]), net=rial(net), card=st["card"]), admin_kb(pid))
     view(chat, mid, WD_SENT, back_kb())
 
 
@@ -175,7 +178,8 @@ def sell_got_price(u, chat, text, st):
         return send(chat, SELL_E_PRICE, cancel_kb("home"))
     st.update(step="sell_ok", price=price)
     set_state(u["_id"], st)
-    send(chat, rtl(SELL_CONFIRM.format(qty=st["qty"], price=rial(price), each=rial(price / st["qty"]))),
+    send(chat, rtl(SELL_CONFIRM.format(qty=st["qty"], price=rial(price), each=rial(price / st["qty"]),
+                                      fee=fmt(S("market_fee")), net=rial(sale_net(price)))),
          [[B(BTN_OK, "sok", "success"), B(B_CANCEL, "home", "danger")]])
 
 
@@ -250,9 +254,11 @@ def ad_buy(cq, u, chat, mid, aid):
         db.market.update_one({"_id": a["_id"]}, {"$set": {"status": "open"}, "$unset": {"buyer": "", "t2": ""}})
         return ans(cq, NO_TOMAN, True)
     add_coins(uid, a["qty"])
-    add_toman(a["seller"], a["price"])
+    net = sale_net(a["price"])                          # کارمزد فروش از فروشنده کم می‌شود؛ خریدار قیمت کامل می‌دهد
+    db.market.update_one({"_id": a["_id"]}, {"$set": {"net": net}})
+    add_toman(a["seller"], net)
     ans(cq)
-    send(a["seller"], AD_SOLD.format(qty=a["qty"], price=rial(a["price"])))
+    send(a["seller"], AD_SOLD.format(qty=a["qty"], net=rial(net), fee=fmt(S("market_fee"))))
     view(chat, mid, AD_BOUGHT.format(qty=a["qty"], price=rial(a["price"])), [[B(BTN_MARKET, "mk:0")]] + back_kb())
 
 
@@ -280,5 +286,5 @@ def hist_page(u, chat, mid):
     rows = []
     for a in db.market.find({"status": "sold", "$or": [{"seller": uid}, {"buyer": uid}]}).sort("t2", -1).limit(20):
         tpl = HIST_SELL if a["seller"] == uid else HIST_BUY
-        rows.append(tpl.format(qty=a["qty"], price=rial(a["price"]), date=jdate(a.get("t2") or a["t"])))
+        rows.append(tpl.format(qty=a["qty"], price=rial(a.get("net", a["price"]) if a["seller"] == uid else a["price"]), date=jdate(a.get("t2") or a["t"])))
     view(chat, mid, rtl(HIST + ("\n".join(rows) or HIST_EMPTY)), [[B(BTN_MARKET, "mk:0", "success")]] + back_kb())
