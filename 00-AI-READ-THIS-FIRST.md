@@ -65,6 +65,7 @@
 `BOT_TOKEN` (اجباری)، `MONGO_URI`، `ADMIN_IDS` (بدون آن واریز/برداشت/پشتیبانی غیرفعال)، `TASKS_CHANNEL(_URL)`، `CHECK_HOURS`، `STRIKE_LIMIT`، `DAILY_TASKS`، `MAX_QTY`، `MAX_ACTIVE`، `REACT_ENABLED`. تنظیمات `/set`: `join_reward leave_penalty owner_refund order_cost start_bonus ref_bonus ref_toman ref_tasks commission worker_rate mine_cap max_workers transfer_fee min_transfer hold_days late_penalty early_count early_bonus min_sell min_deposit min_withdraw market_fee card card_name`.
 
 ## Changelog (ARCHIVE — اینجا بایست مگر کاربر تاریخچه خواست؛ هر دور یک خط)
+- R-copy: بازنویسی لحن و جمله‌بندی ۵۶ متن کاربر در `02-texts.py` (منو، جمع‌آوری سکه «سفارش‌ها را انجام دهید یا از معدن استخراج کنید»، تسک، معدن، دعوت، راهنما، سفارش، کیف پول، بازار، کپچا، پاپ‌آپ‌ها، اعلان‌ها، پشتیبانی)؛ کلیدهای `.format` بدون تغییر. قانون لحن: ساده، روان، رسمی («شما»)، بدون جمله‌ی سنگین؛ «سفارش‌ها را انجام دهید» برای تسک عضویت.
 - R-panel: پنل مدیر دکمه‌ای (`/admin`): اعضا + آنلاین‌ها + جستجو + کارت کاربر، آمار کامل، درخواست‌ها، تیکت‌ها، ارسال همگانی، تنظیمات، عضویت اجباری؛ `seen/uname` در `get_user`؛ منو: موجودی‌ها دوباره داخل blockquote با «خوش آمدید» (بدون فاصله).
 - R-fix: متن `MENU` — «خوش آمدید» و موجودی‌ها داخل یک blockquote؛ «تریبیونتان» اصلاح شد.
 - R-bonus: «🎁 پاداش بیشتر»، سفارش‌های من داخل سفارش عضو، اعلان دعوت به دعوت‌کننده، بازنویسی متن منو/راهنما/عضویت/دعوت، جریمه‌ی خروج 1 قبل و 0.5 بعد از مهلت (بدون لو دادن روز) + 0.5 به صاحب سفارش، هدیه‌ی ورود 10 برای 20 نفر اول و 5 برای بقیه.
