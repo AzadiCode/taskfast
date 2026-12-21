@@ -120,15 +120,33 @@ def me():
     return _me
 
 
+_TAGS = re.compile(r"</?(?:b|strong|i|em|u|ins|s|strike|del|a|code|pre|blockquote|span|tg-spoiler|tg-emoji|tg-time)(?:\s[^<>]*)?>")
+_EMOJI = re.compile(r'<tg-emoji emoji-id="(\d+)">(.*?)</tg-emoji>', re.S)
+
+
+def plain(s):
+    """متن HTML → متن ساده (دکمه‌ها و پاپ‌آپ‌ها قالب‌بندی HTML نمی‌پذیرند)."""
+    return html.unescape(_TAGS.sub("", str(s)))
+
+
+def _btn(text):
+    """ایموجی پریمیوم در متن دکمه → آیکن دکمه (icon_custom_emoji_id)."""
+    m = _EMOJI.search(text)
+    if not m:
+        return {"text": plain(text)}
+    rest = plain(text[:m.start()] + text[m.end():]).strip()
+    return {"text": rest, "icon_custom_emoji_id": m[1]} if rest else {"text": plain(text)}
+
+
 def B(text, data, style=None):
-    b = {"text": text, "callback_data": data}
+    b = {**_btn(text), "callback_data": data}
     if style:
         b["style"] = style                             # primary | success | danger
     return b
 
 
 def U(text, url, style=None):
-    b = {"text": text, "url": url}
+    b = {**_btn(text), "url": url}
     if style:
         b["style"] = style
     return b
@@ -152,7 +170,7 @@ def view(chat, mid, text, kb=None):
 
 
 def ans(cq, text="", alert=False):
-    return tg("answerCallbackQuery", callback_query_id=cq["id"], text=text[:200], show_alert=alert)
+    return tg("answerCallbackQuery", callback_query_id=cq["id"], text=plain(text)[:200], show_alert=alert)
 
 
 def esc(s):

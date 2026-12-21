@@ -17,7 +17,7 @@ def on_message(msg):
                 u["ref"] = ref
                 tm = int(S("ref_toman"))
                 send(ref, N_REF_JOIN.format(name=esc(u["name"]), id=chat, n=int(S("ref_tasks")), bonus=fmt(S("ref_bonus")),
-                                            toman_part=f"، {rial(tm)} تومان" if tm else ""))
+                                            toman_part=N_TM_PART.format(toman=rial(tm)) if tm else ""))
         if not captcha_ok(u):
             return captcha_send(u, chat)
         if not gate(u, chat):
@@ -222,6 +222,7 @@ def worker():
 
 def boot():
     init_db()
+    load_texts()
     tg("setWebhook", url=BASE_URL + "/hook", secret_token=HOOK_SECRET,
        allowed_updates=["message", "callback_query", "message_reaction", "message_reaction_count",
                         "my_chat_member", "chat_member"])

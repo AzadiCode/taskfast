@@ -200,7 +200,7 @@ def sell_confirm(cq, u, chat, mid):
 
 def my_ads(u, chat, mid):
     ads = list(db.market.find({"seller": u["_id"], "status": "open"}).sort("t", -1))
-    rows = [f"{i}. {a['qty']} سکه · {rial(a['price'])} تومان" for i, a in enumerate(ads, 1)]
+    rows = [f"{i}. " + BTN_AD_ROW.format(qty=a["qty"], price=rial(a["price"])) for i, a in enumerate(ads, 1)]
     kb = [[B(BTN_DEL_AD.format(i=i), f"mx:{a['_id']}", "danger")] for i, a in enumerate(ads, 1)]
     view(chat, mid, rtl(MY_ADS + ("\n".join(rows) or NO_MY_ADS)), kb + back_kb())
 
@@ -225,7 +225,7 @@ def market(u, chat, mid, page=0):
         total = db.market.count_documents(q)
     page = max(0, min(page, (total - 1) // PAGE))
     ads = db.market.find(q).sort([("t", -1)]).skip(page * PAGE).limit(PAGE)      # جدیدترین اول؛ مرتب‌سازی بر اساس قیمت نداریم
-    kb = [[B(f"{a['qty']} سکه · {rial(a['price'])} تومان", f"ad:{a['_id']}", "primary")] for a in ads]
+    kb = [[B(BTN_AD_ROW.format(qty=a["qty"], price=rial(a["price"])), f"ad:{a['_id']}", "primary")] for a in ads]
     nav = [B(BTN_PREV, f"mk:{page - 1}")] if page > 0 else []
     if (page + 1) * PAGE < total:
         nav.append(B(BTN_NEXT, f"mk:{page + 1}"))

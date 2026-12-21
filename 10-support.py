@@ -43,7 +43,7 @@ def tk_admin_cb(cq, cmd, arg):
     if cmd == "tkx":                                    # انصراف از نوشتن پاسخ
         set_state(admin, None)
         ans(cq)
-        return view(m["chat"]["id"], m["message_id"], "انصراف داده شد.", [])
+        return view(m["chat"]["id"], m["message_id"], SUP_CANCELLED, [])
     t = db.tickets.find_one({"_id": oid(arg)})
     if not t:
         return ans(cq, TK_GONE, True)

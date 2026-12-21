@@ -245,7 +245,7 @@ def ref_page(u, chat, mid):
     link = deep(f"ref_{u['_id']}")
     view(chat, mid, rtl(REF.format(bonus=fmt(S("ref_bonus")), toman=rial(S("ref_toman")), n=int(S("ref_tasks")), comm=fmt(S("commission")), refs=u.get("refs", 0),
                                    income=fmt(u.get("ref_income", 0)), link=link)),
-         [[U(BTN_SHARE, f"https://t.me/share/url?url={quote(link)}&text={quote(SHARE_TEXT)}", "primary")],
+         [[U(BTN_SHARE, f"https://t.me/share/url?url={quote(link)}&text={quote(plain(SHARE_TEXT))}", "primary")],
           [B(B_BACK, "home")]])
 
 

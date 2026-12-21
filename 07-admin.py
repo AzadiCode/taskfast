@@ -101,7 +101,7 @@ def ap_home(chat, mid):
            B(f"{AP_B_TICKETS} ({tks})" if tks else AP_B_TICKETS, "ap:tks", "success" if tks else None)],
           [B(AP_B_BC, "ap:bcs"), B(AP_B_SET, "ap:set")],
           [B(AP_B_FORCE, "ap:fc"), B(AP_B_CMDS, "ap:cmd")],
-          [B(AP_B_REFRESH, "ap:home")]]
+          [B(AP_B_TEXTS, "ap:tx", "primary"), B(AP_B_REFRESH, "ap:home")]]
     view(chat, mid, text, kb)
 
 
@@ -355,6 +355,8 @@ def panel_cb(cq, u, arg):
         ap_force(chat, mid)
     elif sub == "fa":
         ap_ask(chat, mid, {"step": "ad_force"}, AP_FORCE_ASK, "ap:fc")
+    elif sub.startswith("tx"):
+        tx_cb(chat, mid, sub, rest)
     elif sub == "cmd":
         view(chat, mid, ADMIN_HELP, [[B(B_BACK, "ap:home")]])
 
@@ -393,12 +395,14 @@ def panel_input(chat, msg, st):
         if not text or not apply_setting(st["key"], text):
             return send(chat, AP_E_VAL, [[B(B_CANCEL, f"ap:sg:{st['gi']}", "danger")]])
         set_state(chat, None)
-        return ap_group(chat, None, st["gi"], AP_DONE_COIN.replace("سکه تغییر کرد.", "انجام شد."))
+        return ap_group(chat, None, st["gi"], AP_DONE_SET)
     if step == "ad_force":
         set_state(chat, None)
         if text and add_force(chat, text.split()):
             ap_force(chat, None)
         return None
+    if step in ("ad_tx", "ad_txs"):
+        return tx_input(chat, msg, st)
     set_state(chat, None)
 
 

@@ -24,7 +24,7 @@ def menu_text(u):
 
 
 def menu_kb():
-    return [[B(B_EARN, "earn", "success"), B(B_ORDER, "new", "primary")],
+    return [[B(B_EARN, "earn", "primary"), B(B_ORDER, "new", "primary")],
             [B(B_BUY, "mk:0", "success"), B(B_SELL, "sell", "danger")],
             [B(B_WALLET, "wal"), B(B_ACCOUNT, "acc")],
             [B(B_REF, "ref", "success")]]
