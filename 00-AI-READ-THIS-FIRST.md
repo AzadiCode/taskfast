@@ -68,6 +68,7 @@
 `BOT_TOKEN` (اجباری)، `MONGO_URI`، `ADMIN_IDS` (بدون آن واریز/برداشت/پشتیبانی غیرفعال)، `TASKS_CHANNEL(_URL)`، `CHECK_HOURS`، `STRIKE_LIMIT`، `DAILY_TASKS`، `MAX_QTY`، `MAX_ACTIVE`، `REACT_ENABLED`. تنظیمات `/set`: `join_reward leave_penalty owner_refund order_cost start_bonus ref_bonus ref_toman ref_tasks commission worker_rate mine_cap max_workers transfer_fee min_transfer hold_days late_penalty early_count early_bonus min_sell min_deposit min_withdraw market_fee card card_name`.
 
 ## Changelog (ARCHIVE — اینجا بایست مگر کاربر تاریخچه خواست؛ هر دور یک خط)
+- R-simple: ویرایشگر متن ساده شد (۶ بخش، پیش‌نمایش بدون کد و اسم کلید، متن‌های پنل مدیر پنهان).
 - R-text: ویرایش همه‌ی متن‌ها از پنل با قالب‌بندی تلگرام (`11-textedit.py`)؛ دکمه‌ی «جمع‌آوری سکه» آبی.
 - R-del: دکمه‌ی «🗑 حذف اطلاعات» در کارت کاربر پنل (`ap:xd` تأیید ← `ap:xy` اجرا): حذف users/done/orders/tickets/pays/chats آن کاربر؛ اگر سفارش فعال، آگهی باز یا درخواست مالی در انتظار دارد حذف نمی‌شود؛ مدیرها حذف نمی‌شوند.
 - R-copy: بازنویسی لحن و جمله‌بندی ۵۶ متن کاربر در `02-texts.py` (منو، جمع‌آوری سکه «سفارش‌ها را انجام دهید یا از معدن استخراج کنید»، تسک، معدن، دعوت، راهنما، سفارش، کیف پول، بازار، کپچا، پاپ‌آپ‌ها، اعلان‌ها، پشتیبانی)؛ کلیدهای `.format` بدون تغییر. قانون لحن: ساده، روان، رسمی («شما»)، بدون جمله‌ی سنگین؛ «سفارش‌ها را انجام دهید» برای تسک عضویت.

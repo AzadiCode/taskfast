@@ -8,6 +8,11 @@ TX_DEF = {}           # کلید -> متن پیش‌فرض
 TX_ALIAS = []         # (دیکشنری، کلید، نام متن)  مثل CLAIM_ERR که به A_* اشاره می‌کند
 
 
+TX_GROUPS = (("🏠 منو و دکمه‌ها", ("منو", "دکمه")), ("💰 جمع‌آوری سکه", ("جمع‌آوری", "کارت تسک", "اجباری", "کپچا")),
+             ("✅ سفارش عضو", ("سفارش",)), ("👛 کیف پول و بازار", ("کیف پول", "بازار", "انتقال")),
+             ("👤 حساب و پشتیبانی", ("حساب", "پشتیبانی")), ("🔔 اعلان‌ها و سایر", ()))
+
+
 def _tx_scan():
     with open(os.path.join(_HERE, "02-texts.py"), encoding="utf-8") as f:
         src = f.read()
@@ -37,7 +42,11 @@ def _tx_scan():
                 if isinstance(v, str):
                     TX_DEF[key] = v
                     cats.setdefault(cat, []).append(key)
-    TX_CATS.extend(cats.items())
+    groups = {g: [] for g, _ in TX_GROUPS}                     # چند بخش ساده؛ متن‌های پنل مدیر نمایش داده نمی‌شوند
+    for cat, keys in cats.items():
+        g = next((g for g, words in TX_GROUPS if any(w in cat for w in words)), TX_GROUPS[-1][0])
+        groups[g] += [k for k in keys if not k.startswith(("AP_", "ADM_"))]
+    TX_CATS.extend((g, sorted(k, key=_tx_plain)) for g, k in groups.items() if k)     # اول پیام‌ها، بعد دکمه‌ها
 
 
 def tx_get(key):
@@ -156,13 +165,13 @@ def tx_list(chat, mid, ci, page):
 
 
 def tx_show(chat, mid, key):
-    ci = next(i for i, (_, keys) in enumerate(TX_CATS) if key in keys)
+    ci = next((i for i, (_, keys) in enumerate(TX_CATS) if key in keys), None)
     set_state(chat, {"step": "ad_tx", "key": key})
-    names = " ".join("{%s}" % v for v in sorted(tx_vars(TX_DEF[key]))) or "—"
-    text = TX_ASK.format(key=key, kind=TX_KIND_PLAIN if _tx_plain(key) else TX_KIND_MSG, vars=names,
-                         src=html.escape(tx_get(key).strip("\n")[:3000], quote=False))
-    kb = [[B(BTN_TX_RESET, f"ap:txr:{key}", "danger")]] if tx_get(key) != TX_DEF[key] else []
-    view(chat, mid, text, kb + [[B(B_BACK, f"ap:txc:{ci}:{TX_CATS[ci][1].index(key) // TX_PAGE}")]])
+    cur = tx_get(key).strip("\n")
+    hint = TX_ASK + (TX_KEEP if tx_vars(TX_DEF[key]) else "")
+    kb = [[B(BTN_TX_RESET, f"ap:txr:{key}")]] if tx_get(key) != TX_DEF[key] else []
+    back = "ap:tx" if ci is None else f"ap:txc:{ci}:{TX_CATS[ci][1].index(key) // TX_PAGE}"
+    view(chat, mid, cur + "\n\n┄┄┄┄┄┄┄┄┄┄┄┄\n" + hint, kb + [[B(B_BACK, back)]])
 
 
 def tx_cb(chat, mid, sub, rest):
@@ -187,7 +196,7 @@ def tx_input(chat, msg, st):
         return send(chat, TX_E_TEXT)
     if st["step"] == "ad_txs":
         q = text.strip().lower()
-        found = [k for k in TX_DEF if q in plain(tx_get(k)).lower()]
+        found = [k for _, keys in TX_CATS for k in keys if q in plain(tx_get(k)).lower()]
         return send(chat, TX_FOUND.format(n=len(found)), [_tx_row(k) for k in found[:20]] + [[B(B_BACK, "ap:tx")]])
     key = st["key"]
     if key not in TX_DEF:
