@@ -1,79 +1,237 @@
-# taskfast — AI GUIDE (read this first, every round)
+# Engine STUDIO (جهان‌ساز / Phase 1–2, R28 redesign) — AI GUIDE  (read this first, every round)
 
-ربات تلگرام تبادل عضو (سکه ↔ عضو کانال/گروه)، بدون مینی‌اپ. Python + Flask + MongoDB (بدون `MONGO_URI` = mongomock موقت)، وب‌هوک روی Render (`gunicorn bot:app --workers 1 --threads 8`). فایل‌ها فلت و شماره‌دار، بدون پوشه.
+Single-user 3D game creation studio + survival game, pure browser, Three.js r128 + Rapier. Open `index.html` (all files side by side, flat, no folders; one system per file — see File map). R28 = full editor redesign: professional dark workspace with top-bar WORKSPACES, universal object COMPOSITION (sockets + attachments), capability TRAITS, visual FLOW behaviours, prefab compositions, undo/redo.
 
-**FAST START (هر دور همین، بیشتر نه):** (1) این راهنما را از بالا تا `## Changelog` بخوان و همان‌جا بایست (Changelog آرشیو است؛ فقط اگر کاربر درباره‌ی تاریخچه پرسید) → (2) درخواست را با *Quick routing* دسته‌بندی کن → (3) فقط فایل‌های لیست‌شده را باز کن؛ کد را با `grep -n "name" *.py` پیدا کن و فقط همان بازه را ببین → (4) مستقیم پیاده کن → (5) خروجی = فقط فایل‌های تغییرکرده + همین راهنما (و در پیام آخر لیست فایل‌های تغییرکرده را بنویس).
+**FAST START (do this every round, nothing more):** (1) read this guide from the top down to `## Changelog` and STOP there (the Changelog is an archive — never read it unless the user asks about history) → (2) classify the request with *Quick routing* → (3) open ONLY the listed files; find code with `grep -n "name" *.js` and view just that range → (4) implement directly → (5) zip = changed files + this guide. Do not open other files "to understand the project", do not re-read files already in context, no extra tests, no refactors nobody asked for.
+- R32: SHOOTING + MIST - bullets (survivors AND towers) now collide ONLY with enemies (`onlyFoe` in game-ai.js replaces `noFriend` in both castRay calls): they fly through friends, walls, towers, trees, rocks (before, our own walls/towers stopped them). Tracer slopes to the target's body height (`shoot(...,{y1})`, engine-fx.js) so hits no longer look like they land in mid-air; flying-bullet light follows the real y. Mist/cloud clear radius around the fire x0.95 instead of x1.42 (`updateLights`, engine-light.js) = edge much closer to the base at start (still grows with the base). `?v=32`, `BUILD='R32'`.
+- R31: CRASH FIX (black screen, `reading 'emissive'`) - `userData.glow` is a single Mesh for tower/torch but an ARRAY for brazier/lantern; engine-light.js, engine-traits.js and game-motion.js each assumed one shape (any scene with a lit brazier/lantern crashed the loop). All three now accept both + skip materials without emissive. app-main.js `guard()` wraps every per-frame step so one failing step reports (status bar + Console, max 1 per 2 s) instead of freezing/black-screening. RULE: new per-frame code goes through guard. `?v=31`, `BUILD='R31'`.
+- R30: BUG FIX - the Environment panel (Env button / panel-env.js) opened EMPTY: it adopts static `#envp`, but CSS has `#envp{display:none}` and the build only cleared the inline style. Now `p.style.display='block'`. `?v=30`, `BUILD='R30'`.
+- R29: BUG FIX (fire white-out in Play) - fire light radius grew with every wall/tower/worker (`core.fxR`) and intensity used range^2, so a big base = ~12x brighter than the editor. `updateLights` (engine-light.js) now takes brightness AND reach from the light's own base range (`d.ri`); `fxR` only widens the fog-clear vision radius. Walls/units can no longer change light. `?v=29`, `BUILD='R29'`.
 
 ## Working rules (MANDATORY)
-1. فقط این راهنما + فایل‌هایی که درخواست لازم دارد. هیچ فایلی را «برای فهمیدن پروژه» باز نکن.
-2. تست سنگین نکن. حداکثر `python -m py_compile` روی فایل‌های تغییرکرده + بررسی اینکه نام‌های متن‌ها (`02-texts.py`) با `.format(...)` صدا زننده جور باشد (کلید اضافه در `.format` بی‌ضرر است؛ کلید کم خطای اجراست).
-3. تحویل: **همیشه یک‌جا در یک زیپ** (`taskfast-changed.zip`)، فقط شامل فایل‌های تغییرکرده + این راهنمای به‌روز (کاربر فایل‌ها را با گوشی دستی روی GitHub آپلود می‌کند، پس همیشه لیست فایل‌های تغییرکرده را بده). اگر کاربر زیپ کامل خواست، زیپ کل پروژه با همان ساختار `taskfast-main/`.
-4. هر دور راهنما را به‌روز کن: یک خط کوتاه در Changelog، و File map / Quick routing / Settings اگر چیزی عوض شد.
-5. **فایل تازه یا فایل موجود؟** فایل تازه فقط وقتی که هر سه برقرار باشد: (a) سیستم جدا با state و توابع خودش (مثل support)؛ (b) می‌تواند بعداً بزرگ شود؛ (c) با حذف فایل + چند هوک یک‌خطی قابل جدا شدن است. بقیه (متن، دکمه، تنظیم، باگ، تابع کوچک) در فایل موجود همان سیستم. فایل تازه: خط اول کامنت `# <کار> — ...`، اسم `NN-name.py`، اضافه به `PARTS` در `bot.py` و ردیف File map.
-6. همه‌ی فایل‌ها با `exec` در **یک** namespace اجرا می‌شوند (`bot.py`)؛ پس import بین فایل‌ها نیست، نام‌های سطح‌بالا باید یکتا باشند، و کدی که هنگام لود اجرا می‌شود فقط از فایل‌های قبلی چیز بردارد (داخل توابع، فایل‌های بعدی هم مجاز است). `boot()` آخر `bot.py` صدا زده می‌شود.
-7. کاربر فارسی‌زبان، سبک مستقیم؛ ویژگی‌ها ساده بماند، پیچیده‌اش نکن. همه‌ی متن‌ها و اسم دکمه‌ها فقط در `02-texts.py`، رسمی («شما»)، ایموجی فقط روی عنوان و دکمه.
+1. Read ONLY this guide + the files the request needs (see routing). Never open `model-soldier.js` (≈1 MB base64, never changes).
+2. Implement directly. No long test runs: `node --check <file>.js` at most. Whole-project redeclaration check: `cat` the local js files in index.html order into one file and `node --check` it. After MOVING code between files also check load order: a function declaration is only hoisted inside its own script, so load-time code (top-level statements, `new THREE…`, `$('x').onclick=`) may use only things from earlier files (R22 moved `FXU` into engine-core because engine-env needs it at load).
+3. Reply in ONE zip containing: every file changed this round + the updated THIS guide. Never resend unchanged files.
+4. Every round update this guide: Changelog (ONE short line), State/TODO, and the File map + Quick routing whenever files or systems change.
+5. **New file or existing file? (decision test)** Create a NEW file only when ALL three are true: (a) the request adds a *separate system* — its own state + functions (+ maybe its own UI/data) that is not just a variant of something that exists; (b) it can realistically grow its own world later (more features, more settings, more content); (c) it can be unplugged by deleting the file plus a few one-line hooks. Typical new-file systems: audio, inventory, crafting, weather, minimap, quests, multiplayer, dialogue, save-slots, a new AI/unit-behaviour family, a new tool/editor mode.
+   Everything else goes into the EXISTING file of its system — do NOT create a file for: a new weapon (`game-weapons.js`), a new prefab/building/unit model (`world-objects.js` / `world-assets.js`), a new inspector/Env/Build field (`index.html` + `ui-inspector.js` / `ui-panel.js`), a new tunable or number tweak, a bug fix, a one-off helper, anything under ~30 lines with no state of its own, or a feature that only extends one existing system. Too many tiny files is also a bug: it makes the AI open more files.
+   Naming/placement: descriptive name with the layer prefix (`engine-*` rendering/world services, `world-*` objects/assets, `game-*` gameplay rules, `ui-*` panels, plain names for tools like `physics`, `play-mode`). First line of a new file = one-line comment `// <purpose> | provides: a(), b() | needs: x, y`. Keep its public surface small (a few entry functions); existing files call it with ONE line each, so the old files change as little as possible. If an existing file passes ~15 KB, or a section grows its own state + functions + UI, split it out (contiguous move + load-order check, rule 2). A file that mixes systems is a structure bug.
+   When you add a file: (a) put it in the right place in `index.html` load order (+ `?v=` on its tag), (b) add a row to the File map, (c) add/adjust a Quick routing line, (d) add the Changelog line. No folders.
+6. All js files are classic scripts sharing ONE global scope (the old IIFE was removed): top-level names must be unique across files; load order = order in `index.html`; code that runs at load time may only use things from earlier files; functions may use later ones at call time.
+7. Persian user, direct style, working code over long explanations.
 
-## File map (ترتیب لود = ترتیب `PARTS` در bot.py)
-| فایل | سیستم / کار | تغییر |
+## File map (load order = order in `index.html`) — ONE SYSTEM PER FILE
+| File | System / purpose | Edit frequency |
 |---|---|---|
-| `bot.py` | لودر `PARTS` + `boot()` | کم |
-| `01-core.py` | env، `DEFAULTS` تنظیمات، `S()/set_conf`، `tg/send/view/ans`، `B()/U()` دکمه، `get_user`، `add_coins/spend/spendable`، `set_state`، `init_db` | گاهی |
-| `02-texts.py` | **همه‌ی** متن‌ها و اسم دکمه‌ها (`B_*`, `BTN_*`, پیام‌ها) | زیاد |
-| `03-cards.py` | `menu_kb` (منوی اصلی)، `menu_text`، `rtl()`، `card()` پست تسک در کانال | گاهی |
-| `04-tasks.py` | `core_claim` (دریافت سکه)، پورسانت/رفرال، بازبینی خروج، اخطار (`strikes`)، `tick` | گاهی |
-| `05-orders.py` | ثبت/لغو سفارش، ادمین بودن ربات | گاهی |
-| `06-router.py` | `on_message` (مراحل `state.step`)، `on_callback` (`cmd:arg`)، وب‌هوک | هوک‌ها |
-| `07-admin.py` | **پنل مدیر** (`/admin`، callback `ap:*`، مراحل `ad_*`) + دستورهای مدیر (`/set`, `/addforce`, `/give`…) و `NUM_KEYS`/`SET_GROUPS` | زیاد |
-| `08-extra.py` | کپچا، عضویت اجباری، `show_task` (عضو شدن)، معدن، `account`، رفرال، انتقال سکه | زیاد |
-| `09-market.py` | کیف پول (واریز/برداشت)، بازار (فروش/خرید)، `sale_net`، تاریخچه | زیاد |
-| `10-support.py` | پشتیبانی: تیکت کاربر ↔ مدیرها | کم |
-| `11-textedit.py` | ویرایش متن‌ها از پنل (`ap:tx*`، مراحل `ad_tx/ad_txs`، `db.texts`) | کم |
+| `index.html` | static markup + CSS (studio top bar `#tb` + workspace nav `#wnav`, undo/grid/project buttons, tool rail `#gzm`, drawer `#drawer`, env `#envp`, project `#menu`, hidden `#asel`/`#psel`/`#file` hosts, mobile bar `#bar`), CDN libs, script order, `PLAY_ONLY/PROJECT` config line (Export rewrites it) | when UI changes |
+| `model-soldier.js` | embedded soldier GLB base64 (`GLB`) | NEVER |
+| `engine-core.js` | renderer (sRGB + ACES + soft shadows), scene, ground, editor/game cameras, `$`/`msg`, shared FX uniforms `FXU` | rare |
+| `engine-vision.js` | thin drifting mist / cleared areas (shader patch `VIS`, `VIS_ON`, `sst`) + `visAt` (CPU mirror for AI) | rare |
+| `engine-env.js` | time of day `ENV`, sky dome, sun/moon/hemisphere, fog colours, `updateEnv`, `envApply/envLoad/envSave` | sometimes |
+| `engine-light.js` | light COMPONENT (`comps.light`, presets `LP`, `newLight`), light pool + shadows (`updateLights`), flicker, `pulse()`, light range gizmo | often |
+| `engine-fx.js` | bullets/tracers/sparks (`shoot`, `tickFX`, `clearFX`), GPU particles (`emitter`), engine prefabs `buildFire/buildLamp`, per-frame `engineFX(dt)` | often |
+| `world-objects.js` | `objs`, `build()` (tree/rock/zombie/wall/tower/worker/crate), `make`, `apply`, `remove`, `prefabs`, `place`, `focus`, `teamOf/goalOf/isUnit` | sometimes |
+| `world-assets.js` | GLB loader `register`, model normalisation, procedural guns, `addWeaponAssets` (soldier-ak/colt) | sometimes |
+| `world-materials.js` | (R25) per-object/per-part MATERIAL overrides `o.comps.mats`: `matSlots/matGet/matSet/matReset/matApply`, copy-on-write clones, textures (image + procedural `MAT_PATTERNS`), tiling, presets `MAT_PRESETS`, user library `matUser`. Runs in the exported game too | often |
+| `engine-traits.js` | (R27/R28) **TRAITS + DEFS + AUTO-CONNECT + CAPABILITIES**: `DEFS`/`def()`, `TRAITS`/`trait()` (connect, struct, turret, light, brain + R28 capabilities: `health` hp · `damage` dmg/range · `movement` speed · `resource` {kind,amount} (drops on destroy) · `storage` {wood}), `TAGS` (`hasTag/tagged/TAG_CHIPS`, `o.comps.tags=[]`), auto-connect grid, compound physics, glow tick, geometry helpers. Runs in the exported game too | often |
+| `world-structures.js` | (R27) building DEFS with procedural PBR textures: `wall_stone`, `wall_wood`, `wall_metal` (via `wallDef`), `tower_stone`, `tower_wood`. New building = one more block here | often |
+| `world-compose.js` | (R28) **UNIVERSAL COMPOSITION**: `COMPOSE` — `attachTo/attachAtSocket/detach` (kid follows parent: `o.comps.parent={id,socket,pos,rot,scl}`), sockets (`comps.sockets=[{name,pos,rot,scl}]` + world-space markers), socket editing with the MAIN gizmo via `window.gzObj` shims (`startSockEdit`/`startKidFit` → apply() redirects to `sockGizmoApply/kidFitApply`), composition prefabs (`serializeTree/makeTree` — prefabs with `kids:[…]`+`at`), scene (de)serialization `serObjs/deserObjs` (attachment-id remap for save/load/undo/export), `composeTick()` (called from the main loop both in editor and play; kids of a dead parent die too) | often |
+| `ui-inspector.js` | `select` (also closes gizmo shims), inspector bindings (rot/scale/physics/hp/speed/prefab/duplicate → independent copy, Brain UI, Light UI, Env bindings `envUI`) | often |
+| `editor-input.js` | pointer/touch/mouse/keys, `pan`, tool buttons (`[data-t]`), **`attach` tool** (tap the child → `COMPOSE.attachAtSocket/attachTo`), grid toggle `#gbtn`, Escape exits socket/fit mode, undo marks on ground-drags | rare |
+| `editor-gizmo.js` | (R23/R28) Unity-style gizmo — now drives `cur()=window.gzObj||sel` (shim targets for socket/kid-fit editing), drag-end → `histMark` | often |
+| `editor-undo.js` | (R28) **UNDO/REDO** `HIST`: snapshot-based (objects via `COMPOSE.serObjs` + prefabs), `histMark(label)` AFTER each committed change (dedupes identical snapshots), `HIST.debounce(label)` for continuous edits (transform fields, capabilities, materials), Ctrl+Z/Ctrl+Y, `#hundo/#hredo` buttons, stack 48 | rare |
+| `physics.js` | Rapier world (`startPhys`, `addBody`, `stopPhys`), collider debug, shared runtime state globals (`T,kills,over,wood…`) | sometimes |
+| `play-mode.js` | Play/Stop button, game camera switch, scene snapshot/restore, `spawnWorker` | sometimes |
+| `game-motion.js` | natural motion: `steer`, `angLerp`, `hurt`, `bulletHit`, `noise`, `fallAnim`, `animUnit`, `flash`; `destroy()` also drops `comps.resource` wood (legacy trees = 3) | often |
+| `game-weapons.js` | weapon table `WPN`, `weaponOf` | sometimes |
+| `game-ai.js` | roles `roleOf`, far spawning `ZSPAWN/spawnFar`, `noFriend`, idle `roam` | often |
+| `game-strategy.js` | building (`placeStruct`, Wall/Tower) + survivor selection/orders (`updSel`, `issue`, `command`) | sometimes |
+| `game-flow.js` | (R28) **VISUAL BEHAVIOUR RUNTIME**: `FLOWS` registry (`flowNew/flowDel`), node catalogue `FLOW_NODES` (events: start/tick/see/damaged · logic: branch/wait · conditions: dist/hastag/chance/hplow · actions: move/collect/attack/shoot/store/spawn/log/destroy/killself), `flowTick(dt)` (called by game-runtime; executes `o.comps.flow` = flow NAME; chains walk links, `move`/`wait` pause in `o.flowSt` and resume), `FLOW_ACT` = nodes that ran this frame (panel glow) | often |
+| `game-runtime.js` | per-frame game logic `runtime(dt)` (player/orders, shooting, towers, spawning, zombie AI, worker AI — harvest now targets trees OR anything with `comps.resource` — camera follow, HUD, `flowTick(dt)`), `gameStart/gameEnd`. NO lighting code | very often |
+| `ui-panel.js` | UI bindings for STATIC markup: tool rail/drawer/env/project controls (seg → hidden selects, steppers, slider readouts `FMT`), tool hint chip `#hint`, mobile bar `#bar` (Build→Assets panel, Env→env panel, Menu→project dropdown), tool-state poll | when UI changes |
+| `editor-shell.js` | (R25/R28) dock/panel system `EDSH` (left/right/bottom docks desktop, one tabbed sheet mobile) + **WORKSPACES** (`EDSH.work('scene'|'assets'|'object'|'compose'|'flow'|'env'|'console')` → opens+focuses that area's panels; top bar `#wnav`), project dropdown `#pbtn`/`#menu`, Panels menu `#edbtn`, layout memory `edsh.v2`, `EDSH.cleanHTML()` for Export (also strips `#edsh` style/class) | rare |
+| `panel-hierarchy.js` | (R28 v2) Hierarchy: search + filters, **multi-select** (Ctrl/Cmd toggle, Shift range → `window.selM`), group sections (`comps.grp`, collapse), **attached objects nested under their parent**, eye/lock per row, ops bar (Dup/Group/Ungroup/Del), double-click focus | sometimes |
+| `panel-inspector.js` | (R28 v2) Inspector: context-aware (nothing selected = scene stats + quick actions; selected = identity + TAGS chips editor + quick actions + materials + section links Capabilities/Composition + Behaviour incl. flow assignment + adopted `#drawer`) | sometimes |
+| `panel-assets.js` | (R28) Assets browser (replaces the old Build sheet): DEFS+primitives tiles (`data-t`), models (click arms the Model tool), prefabs/compositions (Place/Delete), GLB import, search. Reads/writes hidden `#asel`/`#psel` | often |
+| `panel-compose.js` | (R28) Composition workspace: sockets list (+Add/Edit-with-gizmo/Rename/Delete), attachments list (socket dropdown, Select/Fit/Detach, “Attach object…” arms the attach tool), Save composition as prefab, socket/fit gizmo banners | often |
+| `panel-material.js` | (R25) Material panel UI (preview ball, presets, surface, emission, 5 texture channels, tiling, flags, copy/paste/reset; undo-debounced) | often |
+| `panel-traits.js` | (R27/R28) Traits panel: the selected object's capabilities, add/remove any, schema-generated fields; struct's hp now lives in the `health` capability | sometimes |
+| `panel-flow.js` | (R28) **FLOW EDITOR**: searchable node library (from `FLOW_NODES`), drag nodes, connect/delete links (click a link to delete), params, validation (unconnected inputs amber), Assign/Clear to selected object, Gatherer preset, exec glow while playing, `flowOpenByName()` | often |
+| `panel-env.js` | (R28) Environment panel — adopts the static `#envp` markup (`EDSH.adopt`), bindings stay in ui-inspector `envUI` | rare |
+| `panel-console.js` | (R28) Console/diagnostics: `CONSOLE_LOG(kind,text)` (global), engine msg capture, console.error/warn mirror, FPS + object stats, filters, clear | rare |
+| `save-export.js` | IndexedDB save/load (objects via `COMPOSE.serObjs/deserObjs`, `flows:{list,n}` included), Export (inlines local scripts into one html; needs http(s), not file://) | rare |
+| `app-main.js` | main `loop`, physics init, startup. MUST stay the LAST script | rare |
 
-## Quick routing (درخواست → فقط این‌ها)
-| درخواست درباره‌ی | باز کن | شاید هم |
+## Quick routing (request → open ONLY these)
+| Request is about | Open | Also touch if needed |
 |---|---|---|
-| متن / اسم دکمه / ایموجی | `02-texts.py` | `03-cards.py` (منو) |
-| منوی اصلی، چینش دکمه‌ها | `03-cards.py` | `02-texts.py` |
-| تسک عضویت (نمایش کانال، «عضو شدم»، «بعدی»، پیام خالی‌شدن) | `08-extra.py` (`show_task`, `pick_task`) | `02-texts.py` |
-| پاداش/اخطار/جریمه‌ی خروج/رفرال | `04-tasks.py` | `07-admin.py` + `01-core.py` (تنظیم) |
-| معدن/کارگرها | `08-extra.py` (`mine_*`) | `01-core.py` |
-| ثبت سفارش | `05-orders.py` | `02-texts.py` |
-| کیف پول، واریز، برداشت | `09-market.py` | `02-texts.py`, `01-core.py` |
-| بازار (فروش/خرید/کارمزد/تاریخچه) | `09-market.py` | `02-texts.py` |
-| صفحه‌ی حساب | `08-extra.py` (`account`) | `02-texts.py` |
-| پشتیبانی/تیکت | `10-support.py` | `02-texts.py` (بخش پشتیبانی)، `06-router.py` (هوک) |
-| پنل مدیر (اعضا، آنلاین، آمار، درخواست‌ها، تیکت‌ها، ارسال همگانی، تنظیمات) | `07-admin.py` | `02-texts.py` (بخش `AP_*`) |
-| تنظیم قابل‌تغییر جدید | `01-core.py` (`DEFAULTS`) + `07-admin.py` (`NUM_KEYS`) | `README.md` |
-| دکمه/مرحله‌ی تازه | `06-router.py` (+ فایل سیستم مربوط) | `02-texts.py` |
-| عضویت اجباری، کپچا | `08-extra.py` | `06-router.py` |
+| zombie/worker/soldier behaviour, roles, spawning, idle | `game-ai.js`, `game-runtime.js` | `game-motion.js` (feel) |
+| movement feel, hit reaction, death animation | `game-motion.js` | — |
+| weapons (new weapon, damage, ammo) | `game-weapons.js` | `world-assets.js` (new picker character), `ui-inspector.js` (Brain style list) |
+| orders, selection, building Wall/Tower; drag-drawn connected barbed-wire segments | `game-strategy.js`, `editor-input.js` | `world-objects.js` (wall model) |
+| game rules, waves, win/lose, HUD | `game-runtime.js` | `physics.js` (shared state globals) |
+| light / fire / lamps / flicker / shadows | `engine-light.js` | `engine-fx.js` (fire/lamp prefabs, particles) |
+| bullets, sparks, particles | `engine-fx.js` | — |
+| sun / sky / fog / day length / exposure | `engine-env.js` | `index.html` + `ui-inspector.js` (Env fields) |
+| mist / vision | `engine-vision.js` | — |
+| inspector or panel fields | `index.html` + `ui-inspector.js` | `ui-panel.js` (sync for static controls) |
+| UI look, workspaces, docks, theme | `editor-shell.js` + `index.html` | `ui-panel.js` (static controls) |
+| attach / detach / sockets / composition | `world-compose.js` + `panel-compose.js` | `editor-input.js` (attach tool), `editor-gizmo.js` (shims), `world-objects.js` (`apply` redirect, `remove` detach) |
+| capabilities / traits / tags | `engine-traits.js` | `panel-traits.js` (auto UI), `panel-inspector.js` (tags chips) |
+| visual behaviours (nodes, assign, run) | `panel-flow.js` + `game-flow.js` | `game-runtime.js` (`flowTick` hook) |
+| undo / redo | `editor-undo.js` | callers already `histMark` (place/remove/gizmo/traits/materials/compose) |
+| assets / prefabs / import | `panel-assets.js` | `world-assets.js` (register), `world-objects.js` (place→makeTree) |
+| new object/unit/building type | `world-objects.js` | `index.html` (Build tile) |
+| **a new building / prop with a pro model** (wall variant, tower, gate, fence…) | `world-structures.js` (`wallDef` for auto-connecting pieces, `def` for single objects) | `index.html` (Build tile), `game-strategy.js` (`BSTY`/`bType` if it is buildable in play), `ui-panel.js` (`NAMES`) |
+| **a new trait / capability** (turret-like, door, trap, resource…) | `engine-traits.js` (`trait('id',{...fields})` → shows up in the Traits panel by itself) | the game file that USES the trait (e.g. `game-runtime.js` reads `turretOf(o)`) |
+| auto-connect rules (neighbours, posts, corners, grid, drag-paint) | `engine-traits.js` (AUTO-CONNECT section) | `editor-input.js` (paint hooks), `game-strategy.js` (play drag) |
+| materials: colour/PBR/emission/textures/presets, per object or per part | `world-materials.js` (data+apply) | `panel-material.js` (UI) |
+| a new editor panel (Flow, Assets, Console, Animation…) | NEW `panel-<name>.js` + one `<script>` line after `panel-material.js` | nothing else — see *Editor shell* |
+| hierarchy list / object naming / hide / lock / groups / multi-select | `panel-hierarchy.js`, `panel-inspector.js` | `editor-input.js` (`pick` filters hide/lock) |
+| dock layout, tabs, mobile sheet, Panels menu, workspaces | `editor-shell.js` | — |
+| imported/character models, GLB | `world-assets.js` | `panel-assets.js` (import button) |
+| console / diagnostics / fps | `panel-console.js` (`CONSOLE_LOG`) | — |
+| physics / colliders | `physics.js` | — |
+| Play/Stop, scene snapshot | `play-mode.js` | — |
+| save / load / export | `save-export.js` | — |
+| camera, renderer, ground | `engine-core.js` | — |
+| mouse/touch/keys, tools | `editor-input.js` | — |
+| gizmo handles, move/rotate/scale, snap, Transform numeric fields | `editor-gizmo.js` | `index.html` (`#gzm` rail, `#drawer`, `#gzhud`), `world-objects.js` (`apply`) |
+| startup / main loop | `app-main.js` | — |
+| **a NEW separate system** (rule 5 test passes) | create the new file | one-line hooks in `app-main.js`/`game-runtime.js`/`ui-panel.js`, `index.html` load order |
+RULE: the game never owns visuals/lighting; if the game needs a new light effect, add the capability to the engine first, then just use it.
 
-## Key systems (وضعیت فعلی)
-- **تنظیمات**: `DEFAULTS` در `01-core.py`؛ مدیر با `/set key value` در DB می‌نویسد و مقدار DB بر پیش‌فرض می‌چربد (پس عوض‌کردن پیش‌فرض روی دیتابیسی که قبلاً آن کلید را ذخیره کرده اثر ندارد؛ باید `/set` زد). کش ۱۵ ثانیه.
-- **سکه**: `coins` (قابل خرج = `spendable`)، `hold` (در انتظار تأیید). `spend()` اتمیک. تومان: `toman` (فقط از واریز، فروش بازار و پاداش رفرال).
-- **کارمزدها**: انتقال سکه `transfer_fee`=5٪ (از مبلغ ارسالی). **فروش بازار** `market_fee`=3٪ از دریافتی فروشنده (`sale_net(price)` = `int(price*(100-fee)/100)`؛ خریدار قیمت کامل می‌دهد؛ در `db.market` فیلد `net` ذخیره می‌شود و تاریخچه‌ی فروشنده `net` را نشان می‌دهد). **کارمزد برداشت ندارد** (`fee=0` ثابت در `wd_got_card`؛ فیلد `fee` در `db.pays` برای سازگاری با درخواست‌های قدیمی می‌ماند). حداقل برداشت `min_withdraw`=50,000 تومان.
-- **کیف پول**: صفحه فقط موجودی + دکمه‌های واریز/برداشت/تاریخچه. واریز و برداشت با دکمه‌ی تأیید/رد مدیر.
-- **تسک عضویت**: `show_task` فقط `pick_task` را می‌خواند (اولین سفارش فعالِ انجام‌نشده). دکمه‌ی لینک = `BTN_GO_NAMED` با نام کانال/گروه (۲۸ نویسه). اگر چیزی نمانده `TASK_NONE` (پیام «همه را عضو شده‌اید، چند دقیقه بعد بیایید»).
-- **خروج از کانال (قانون فعلی)**: `chat_member` → `on_chat_member` (04-tasks). قبل از مهلت `hold_days`(7): `recheck` → `apply_leave(..., leave_penalty=1, strike=True)`. بعد از مهلت: `late_leave` → `late_penalty`=0.5، بدون اخطار، هر عضویت فقط یک بار (`done.left`). در هر دو حالت `owner_refund`=0.5 به صاحب سفارش برمی‌گردد. **متن‌های کاربر هرگز تعداد روز را نمی‌گویند** (`N_LEFT` و `EARN/TASK/HELP` فقط «خارج نشوید؛ جریمه دارد»)؛ فقط مدیر در `/settings` می‌بیند.
-- **هدیه‌ی ورود**: `get_user` (01-core) — `count_documents({}) < early_count` (20) → `early_bonus` (10) وگرنه `start_bonus` (5). شمارش همه‌ی کاربران موجود (تست‌ها هم) را می‌شمارد؛ برای تنظیم دستی `/set early_count`. هدیه‌ی ورود در پیام تأیید کپچا (`CAP_OK`) نشان داده می‌شود.
-- **اعلان دعوت**: وقتی کاربر تازه با `ref_` استارت می‌زند، `06-router.py` فوراً `N_REF_JOIN` (نام + آیدی + شرط پاداش) را برای دعوت‌کننده می‌فرستد؛ پاداش واقعی بعد از `ref_tasks` تسک با `pay_referrer`.
-- **اخطار (strikes)**: سیستم فعال (`STRIKE_LIMIT`=9، بسته‌شدن جمع‌آوری سکه با `A_BANNED`) ولی شمارنده‌اش هیچ‌جا به کاربر نشان داده نمی‌شود (نه در حساب، نه در اعلان‌ها). `STRIKES_LINE` در متن‌ها بلااستفاده است.
-- **منو**: «💰 جمع‌آوری سکه» · «✅ سفارش عضو» · خرید سکه · فروش سکه · کیف پول · حساب · «🎁 پاداش بیشتر» (همان رفرال؛ callback `ref`). «📊 سفارش‌های من» داخل صفحه‌ی سفارش عضو (`order_home`) است و برگشتش به همان صفحه (`new`). حساب: انتقال سکه · کیف پول · 🎧 پشتیبانی · راهنما.
-- **پشتیبانی (`10-support.py`)**: کاربر `sup` → `state.step="sup"` → متنش در `db.tickets` (`{no, uid, name, status open|closed, msgs[]}`) ثبت و برای همه‌ی `ADMINS` با دکمه‌های «↩️ پاسخ» (`tkr:<id>`) و «✔️ بستن تیکت» (`tkc:<id>`) می‌رود. مدیر `tkr` → `state.step="tk_reply"` → متن پاسخ برای کاربر (با دکمه‌ی `tku` برای ادامه) و برای بقیه‌ی مدیرها (با دکمه‌ی پاسخ) فرستاده می‌شود. هیچ پیامی ادیت‌شونده/پاک‌شونده نیست (فقط «بستن» متن همان پیام مدیر را با یک خط ادامه می‌دهد). تیکت تا بسته‌شدن باز می‌ماند و پیام‌های بعدی کاربر به همان تیکت اضافه می‌شود؛ بعد از بستن، پیام تازه تیکت تازه می‌سازد. فاصله‌ی پیام کاربر ۱۵ ثانیه، حداکثر ۱۰۰۰ نویسه، فقط متن. callbackهای `tkr/tkc/tkx` فقط برای `ADMINS` (قبل از کپچا در `on_callback`). `tku` عمداً پیام تازه می‌فرستد تا پاسخ مدیر پاک نشود.
-- **پنل مدیر** (`07-admin.py`، فقط `ADMINS`): `/admin` یا `/panel` → `ap_home`. همه‌ی callbackها `ap:<sub>[:<arg>]` (هوک در `on_callback`، قبل از کپچا) و مراحل متنی `state.step` که با `ad_` شروع می‌شوند (`ad_find ad_coin ad_tm ad_dm ad_bc/ad_bcok ad_set ad_force`؛ هوک در `on_message` قبل از کپچا → `panel_input`). هر دکمه‌ی پنل اول state مدیر را پاک می‌کند (به‌جز `ap:bc`). صفحه‌ها: اعضا (فهرست‌های آنلاین/جدیدترین/بیشترین سکه/فعال‌ترین/مسدودها با صفحه‌بندی ۸تایی + جستجو با آیدی/@یوزرنیم/نام) → کارت کاربر (تغییر سکه/تومان، پیام مستقیم با `copyMessage`، مسدود/رفع مسدودی، حذف اطلاعات با تأیید)، آمار کامل، درخواست‌ها (`ap:pp` با همان `pa:/pr:` تأیید/رد قبلی)، تیکت‌ها (دکمه‌های `tkr/tkc` قبلی)، ارسال همگانی (پیام → انتخاب همه/فعال ۲۴ ساعت → `broadcast` در ترد)، تنظیمات (۴ بخش `SET_GROUPS` با `apply_setting` مشترک با `/set`)، عضویت اجباری. **آنلاین** = `seen` کاربر در ۵ دقیقه‌ی اخیر؛ `get_user` (01-core) `seen` و `uname` را حداکثر هر ۳۰ ثانیه می‌نویسد (کاربران قدیمی تا اولین فعالیت بعد از آپدیت `seen` ندارند). متن‌های پنل `AP_*` در `02-texts.py`؛ تاریخ شمسی با `when()`.
-- **callback‌ها**: `cmd:arg`؛ هر cmd تازه در `on_callback` (`06-router.py`). مراحل متنی با `users.state.step` در `on_message`.
+## Transform model (R23)
+`o.x,o.z,o.rot,o.s` as before (yaw degrees, uniform scale). EXTRA editor transform lives in `o.comps.xf={y,rx,rz,sx,sy,sz}` (height, tilt X/Z degrees, per-axis scale multipliers; all optional, default 0/1) — saved/duplicated/exported with `comps`, read ONLY by `apply()` (Euler order YXZ). Play-mode unit animation (`animUnit`) ignores xf (units stay upright, uniform scale). Gizmo hooks: `gizmoTick()` is called from the `app-main.js` loop; it pointer-intercepts in the WINDOW capture phase (so editor-input never sees a gizmo drag).
 
-- **ویرایش متن‌ها**: متن ذخیره‌شده در `db.texts` بر پیش‌فرضِ `02-texts.py` می‌چربد (برای دیدن پیش‌فرض تازه، در پنل «بازگشت به پیش‌فرض»). هر متن تازه در `02-texts.py` خودکار قابل ویرایش است (بخش‌ها از کامنت‌های `#`؛ `TX_*` مستثنا). متن را هنگام لود در متغیر دیگری کپی نکنید.
+## UI rules (R28 studio redesign)
+- **Top bar `#tb`** (editor-only, hidden in exported games via `body.play-only #tb{display:none}`): brand, workspace nav `#wnav` (Scene · Assets · Object · Compose · Flow · Environment · Console — each `EDSH.work(w)` opens/focuses that area's panels; switching never loses the scene or selection), spacer, Undo `#hundo` / Redo `#hredo` (disabled state by `HIST`), grid toggle `#gbtn`, project dropdown `#pbtn`→`#menu` (Save/Load/Export/Colliders/New/Controls), Panels menu `#edbtn`, Play `#play`.
+- **Docks** (`editor-shell.js`): solid graphite panels (no blur), left 280 / right 360 / bottom 260 default, resizable edges, layout memory `edsh.v2`. Mobile (<820px): ONE tabbed bottom sheet + tool bar `#bar` (Select · Delete · Build→Assets panel · Env→env panel · Menu→project dropdown); `#wnav` hidden on mobile.
+- ALL panel DOM is generated inside `#edsh` (stripped by `EDSH.cleanHTML()` on Export). Static markup that a panel reuses is moved with `EDSH.adopt('#id')` and put back on export (`#drawer` → Inspector, `#envp` → Environment panel). Engine code keeps reading/writing the same element ids; `ui-panel.js` only syncs static controls (hidden selects/segments/steppers/slider readouts).
+- `#gzm` = right-edge tool rail (Move/Rotate/Scale/Snap · Duplicate/Focus/Prefab/Material/Delete · Details/Deselect); shows while an object (or gizmo shim) is selected and not playing. `#drawer` = numeric transform P/R/S + Physics/Brain/Light accordions, adopted into the Inspector panel.
+- Element IDs are the contract — keep them: `#c #msg #play #edbtn #pbtn #hundo #hredo #gbtn #hint #ht #hx #insp #gzm #gzsn #idup #ifoc #ipf #imat #idel #idrw #ix #drawer #ih #iname #gpx #gpy #gpz #grx #irot #grz #gsx #gsy #gsz #gzrp #gzrr #gzrs #isc #ibody #ishape #brole #bx #zf #ihp #ispd #bgoal #bstyle #lkind #lbox #lcol #lint #lrng #lfl #lsh #lvis #gzhud #envp #etime #etl #eday #enight #eexp #esh #eauto #edark #ecyc #envx #menu #save #load #exp #col #newp #pb #bw #bt #bs #file #asel #psel #bar #edsh`.
+- Hidden static hosts: `#asel` (asset select), `#psel` (prefab select), `#file` (GLB input) — engine code reads/writes them; panels mirror the data.
+- New inspector/panel field: static → `index.html` + `ui-inspector.js` binding + `ui-panel.js` FMT if a slider; panel-generated → its own `panel-*.js`.
+- Buttons use `pointer-events:none` on children (engine handlers use `e.target`). `[data-t]` = tools (bound in editor-input for static, in panels for generated). `tool` is polled by ui-panel (150 ms) for the hint chip and `.on` states.
 
-## Tunables / env
-`BOT_TOKEN` (اجباری)، `MONGO_URI`، `ADMIN_IDS` (بدون آن واریز/برداشت/پشتیبانی غیرفعال)، `TASKS_CHANNEL(_URL)`، `CHECK_HOURS`، `STRIKE_LIMIT`، `DAILY_TASKS`، `MAX_QTY`، `MAX_ACTIVE`، `REACT_ENABLED`. تنظیمات `/set`: `join_reward leave_penalty owner_refund order_cost start_bonus ref_bonus ref_toman ref_tasks commission worker_rate mine_cap max_workers transfer_fee min_transfer hold_days late_penalty early_count early_bonus min_sell min_deposit min_withdraw market_fee card card_name`.
+## Composition, capabilities, flow (R28) — the object model
+- **Attachment** = `kid.comps.parent={id:parentId, socket:'name'|null, pos:[x,y,z] parent-local, rot:[rx,ry,rz]° local euler YXZ, scl:[x,y,z]}`. Parent side is DERIVED (`COMPOSE.kidsOf(p)` scans objs — no id sync issues). `composeTick()` (main loop, editor + play) sets kid mesh transforms = parent matrixWorld × local; kid `x/z` track the world pos; kids get NO physics body (addBody skips); when the parent dies in play the kids die too; editor `remove(parent)` DETACHES kids (they stay in the world).
+- **Sockets** = `parent.comps.sockets=[{name,pos,rot,scl}]` (parent-local). Markers (cyan octahedra, yellow = selected) are drawn by `sockUpdate()` when a socket is being edited. Socket editing / kid-offset fit reuse the MAIN gizmo through `window.gzObj` shims: `{gzSock:{o,si}}` / `{gzKid:kid}` — `apply(shim)` redirects to `sockGizmoApply/kidFitApply` (world→parent-local). Escape, selecting another object, or the panel Done button exits.
+- **Attach flow**: select parent → Compose panel → “Attach object…” (arms `tool='attach'`) → tap the child → lands on the first socket (`attachAtSocket`) or free offset (`attachTo`) → change socket via the child's dropdown or “Adjust fit” (gizmo) → detach keeps both independent. Duplicating strips the parent link (independent copy).
+- **Composition prefabs** = `prefabs[name]={type,s,comps,kids:[{type,s,comps,at:{socket,pos,rot,scl},kids:[…]}]}` — `COMPOSE.serializeTree/makeTree`; place from the Assets panel. Each instance is independent.
+- **Serialization**: save/load/export/undo go through `COMPOSE.serObjs()/deserObjs()` — every object `{type,x,z,rot,s,comps,pi?}` where `pi` = parent's ARRAY INDEX (ids are re-assigned by make(); remap after all objects exist). Old saves without `pi` still load (attachments lost, nothing breaks).
+- **Capabilities (traits)**: `health` → comps.hp (the game applies it everywhere; struct trait no longer owns hp) · `damage` → comps.dmg/range · `movement` → comps.speed · `resource` → comps.resource {kind,amount} (workers + manual chop + flow 'collect' can harvest it; destroy() drops wood for kind 'wood', legacy trees = 3) · `storage` → comps.storage {wood}. All schema-edited in the Traits panel.
+- **Tags** = `o.comps.tags=['enemy','resource',…]` — identity only, no behaviour wired; helpers `hasTag(o,t)`, `tagged(t)`; edited with chips in the Inspector; used by Flow nodes (see/hastag).
+- **Flows** = `FLOWS[id]={name,nodes,links}` (saved in the project); `o.comps.flow = flow NAME`. Events fire per object instance (`o.flowSt`); chains walk links (budget 64); 'move'/'wait' pause and resume; see/damaged/tick throttle. Exec feedback: `FLOW_ACT` (node ids that ran this frame) → amber/green glow in the Flow panel while playing. Node catalogue lives in `game-flow.js` (`FLOW_NODES`) — add a node there and the Flow panel renders it automatically.
 
-## Changelog (ARCHIVE — اینجا بایست مگر کاربر تاریخچه خواست؛ هر دور یک خط)
-- R-simple: ویرایشگر متن ساده شد (۶ بخش، پیش‌نمایش بدون کد و اسم کلید، متن‌های پنل مدیر پنهان).
-- R-text: ویرایش همه‌ی متن‌ها از پنل با قالب‌بندی تلگرام (`11-textedit.py`)؛ دکمه‌ی «جمع‌آوری سکه» آبی.
-- R-del: دکمه‌ی «🗑 حذف اطلاعات» در کارت کاربر پنل (`ap:xd` تأیید ← `ap:xy` اجرا): حذف users/done/orders/tickets/pays/chats آن کاربر؛ اگر سفارش فعال، آگهی باز یا درخواست مالی در انتظار دارد حذف نمی‌شود؛ مدیرها حذف نمی‌شوند.
-- R-copy: بازنویسی لحن و جمله‌بندی ۵۶ متن کاربر در `02-texts.py` (منو، جمع‌آوری سکه «سفارش‌ها را انجام دهید یا از معدن استخراج کنید»، تسک، معدن، دعوت، راهنما، سفارش، کیف پول، بازار، کپچا، پاپ‌آپ‌ها، اعلان‌ها، پشتیبانی)؛ کلیدهای `.format` بدون تغییر. قانون لحن: ساده، روان، رسمی («شما»)، بدون جمله‌ی سنگین؛ «سفارش‌ها را انجام دهید» برای تسک عضویت.
-- R-panel: پنل مدیر دکمه‌ای (`/admin`): اعضا + آنلاین‌ها + جستجو + کارت کاربر، آمار کامل، درخواست‌ها، تیکت‌ها، ارسال همگانی، تنظیمات، عضویت اجباری؛ `seen/uname` در `get_user`؛ منو: موجودی‌ها دوباره داخل blockquote با «خوش آمدید» (بدون فاصله).
-- R-fix: متن `MENU` — «خوش آمدید» و موجودی‌ها داخل یک blockquote؛ «تریبیونتان» اصلاح شد.
-- R-bonus: «🎁 پاداش بیشتر»، سفارش‌های من داخل سفارش عضو، اعلان دعوت به دعوت‌کننده، بازنویسی متن منو/راهنما/عضویت/دعوت، جریمه‌ی خروج 1 قبل و 0.5 بعد از مهلت (بدون لو دادن روز) + 0.5 به صاحب سفارش، هدیه‌ی ورود 10 برای 20 نفر اول و 5 برای بقیه.
-- R-support: کارمزد فروش بازار ۳٪؛ حذف کارمزد برداشت و حداقل برداشت ۵۰ هزار؛ کیف پول فقط موجودی؛ نام کانال روی دکمه‌ی عضو شدن + پیام خالی‌شدن تسک‌ها؛ شمارنده‌ی اخطار پنهان؛ «✅ سفارش عضو» و 💰 جمع‌آوری سکه؛ پشتیبانی با تیکت (`10-support.py`).
-- پیش‌تر: جریمه‌ی خروج/hold_days، ترتیب بازار (جدیدترین اول)، تاریخچه، رفرال با ۵ تسک، کپچا، نرخ کارگر ۰٫۰۸، ذخیره‌ی کانال سفارش، حذف تولید تومان.
+## Editor shell & panels (R25)
+`editor-shell.js` owns docks + tabs; a panel is ONE file that calls `EDSH.register({id,title,icon,dock,order,open,build(el),show(),hide(),select(o),tick(o)})` (all hooks optional; `icon` = inner SVG paths on a 24×24 grid; `dock` = 'left'|'right'|'bottom'; `open:true` = open by default on desktop; `build` runs once; `tick` ≈6 Hz while visible). Helpers: `EDSH.h(tag,attrs,...kids)` DOM builder, `EDSH.css(text)` (injected, stripped on Export), `EDSH.open/close/toggle/isOpen(id)`, `EDSH.adopt('#id')` (move existing static markup into a panel; a comment placeholder keeps its place for Export). Start every panel file with `if(PLAY_ONLY)return;` inside its IIFE (the exported game has an `EDSH` stub).
+- **Recipe for a new panel (e.g. Flow):** create `panel-flow.js` → IIFE → `EDSH.register({id:'flow',title:'Flow',dock:'bottom',...})` → add `<script src="panel-flow.js?v=N">` after `panel-material.js`. The shell adds the tab, the Panels-menu entry, resizing, mobile sheet and layout memory by itself. Per-object data goes in `o.comps.<key>` (saved/duplicated/exported with the object). Engine logic of a panel's feature goes in its own `world-*/game-*` file if the exported game needs it (like `world-materials.js`).
+- Selection: the shell wraps `select()`; visible panels get `select(o)`. Panels never poll `objs` faster than needed (hierarchy compares a signature in `tick`).
+- Layout: desktop ≥820px = floating glass docks (left 270 / right 340 / bottom 250 px, drag the edge to resize; stored in localStorage `edsh.v1`); mobile = one bottom sheet, tap the active tab to collapse, drag the grabber to resize. Rail `#idrw` toggles Inspector, `#imat` toggles Material, `#edbtn` (top bar) = Panels menu + Reset layout.
+- Per-object editor data: `comps.name` (label), `comps.hide` (editor-only, game shows all), `comps.lock` (not pickable), `comps.mats[slot]` (see below).
+- **Materials:** slot = one unique material of the object (order of first appearance in `o.mesh`). First edit CLONES a shared material for that object only (copy-on-write; GLB protos are shared by every instance). `comps.mats[slot]` is a sparse patch (`c,e,ei,r,m,op,ds,fs,ws,cs,rs,ns,uv,tx`); `make()` re-applies it (`matApply`), so save/load/duplicate/prefab/export all work. Textures: `tx[channel]={g:'bricks',c1,c2}` (procedural, tiny) or `{u:dataURL}` (uploaded, downscaled ≤1024). Hit flash restores `material.userData.eb` (base emissive).
+
+## Traits, Defs & Auto-connect (R27) — the object model
+- **Def** = `def('id',{name,icon,desc,cost,hp,dim,connect?,turret?,light?(),build()})` in `world-structures.js`. `build(type)` / `dflt(type)` in `world-objects.js` ask `DEFS` first. Models are procedural parts: `[materialKey, geometry, worldUV]`, merged per material; materials are named → editable slots in the Material panel; textures are canvas-painted (colour + normal), cached, shared; materials cloned per object (flash/edit never leak).
+- **Trait** = capability stored in `o.comps.<id>`: `connect` `struct` `turret` `light` `brain` (schema `fields` → UI in `panel-traits.js` automatically). Game code asks the trait, never the type: `turretOf(o)`, `o.comps.struct`, `isUnit(o)`. Legacy `type==='tower'` still works through `turretOf`.
+- **connect** `{group,cell,mode,snap,every,fit}`: objects with the same group in neighbouring cells link. `mode:'arms'` (def has `userData.conn={arms{1,2,4,8},hub,mid,uv}`; arms shown by neighbour bitmask N1 E2 S4 W8; full pillar at end/corner/T/cross/lone, small post every `every` cells in straight runs; UV is world-projected so textures flow across cells) · `'hub'` (tower: walls attach, no arms) · `'rotate'` (ANY model: turns along the line; `fit` stretches `xf.sx` to the cell). `apply(o)` snaps + re-registers (`connMoved`); `remove`/`destroy` unregister (`connUnreg`, `traitsOnDeath`); `connRebuildAll()` after Play-Stop / load.
+- Physics: connected pieces get ONE fixed body with compound colliders (hub box + one box per linked arm) — `connBody` (hooked at the top of `addBody`), re-shaped live when a neighbour appears/dies (`connShapes`).
+- Placement: editor = drag on the ground with a structure tool (`connPaintStart/Move/End`, 4-connected cell walk); play = Wall/Tower/Style buttons (`BSTY`, `bType`, `placeStruct`, `beginStructDraw`…). A tower built on our own wall piece replaces it (half wood back).
+- Glow: `o.mesh.userData.glow=[meshes]` (+`glowI`) pulse at night / flash on shot (`traitsTick`, called from the main loop).
+
+## Key systems (current state)
+- **Brain component (R6)**: `o.comps.brain={team:'enemy'|'survivor'|'none',goal}` on ANY object/model (Inspector → Brain). Helpers `teamOf/goalOf/isUnit` (world-objects.js); legacy zombie/worker fall back to their type. Enemy = hunts survivors/player; survivor = gathers/flees/huddles. Goals: survivor `guard` (stays at base), enemy `wander` (passive, small sense range). Un-ordered units always run their natural AI. **Strategy control (play)**: tap a survivor = select (green ring, multi), tap ground = move them (formation), tap tree = first one chops it; they hold the spot ~7 s then natural AI resumes (`w.cmd`, `w.hold`, `selU`, `issue()` in game-strategy.js). Tap empty with nothing selected = old player move.
+- **Light component (engine)**: `o.comps.light={kind,color,intensity,range,flicker,shadow,day,vision,h}` — any object can carry one (Inspector → Light; saved/exported with the object). Presets `LP` (fire/lamp/torch/cool), tower uses a lamp variant. Runtime-only overrides on the object (never saved): `fxLight` (light without comps, e.g. player torch), `fxR` (range multiplier), `fxS` (flame size), `fxI` (intensity), `fxBoost`. `pulse(x,y,z,{color,intensity,range,dur})` = short flash (muzzle). Real PointLights are a fixed pool (`NPL=5`, first `NSH=2` cast cube shadows, count by Env → Shadows); each frame the engine gives them to the best lights near the focus. Light flickers with layered sines + position jitter (shadows dance) + colour temperature shift. Point light shadows + `receiveShadow` on all meshes => every character is lit on the side facing a fire/lamp and shaded/cast-shadowed on the opposite side, from any direction.
+- **Fire prefab** (`type 'fire'`, toolbar 🔥): logs, stones, ember bed + GPU particle flames/embers/smoke/halo (`emitter`, shaders `EVS`) + built-in fire light. Works in the editor and in play. `type 'lamp'` = lamp post with light. Game base = the first fire object (created at Play if missing).
+- **Environment (`ENV`)**: authored in Env panel: time of day (`hour`), exposure, shadows, play-only options (`playAuto` day/night cycle, `playDark` night darkness, `cycle` seconds/day). Live values `ENV.dayF/nightF/el/clock/dark`. Sky dome shader (gradient, sun disc, moon, stars, dusk glow), sun by day/moon by night, fog colour = horizon. Saved in project (`env`).
+- **Black fog / vision (DISABLED in R4)**: `VIS_ON=false` in engine-vision.js switches the shader patch off; night is now natural darkness (low blue moon/hemi light + denser fog near/far at night). Old description: engine feature. `Material.prototype.onBeforeCompile` (engine-vision.js) patches every material; lights with `vision:1` automatically become vision sources (nearest 8, radius = range*.72) `VIS.src[i]=(x,z,radius,strength)`. Active only while playing with `ENV.playDark`. Materials with `userData.eye=1` ignore the fog. `visAt(x,z)` mirrors the shader for AI.
+- **Colour pipeline**: output sRGB + ACES. Colours are written as normal hex; `M()`/`eyeM()` convert to linear. Imported models without normals get `computeVertexNormals()` in `norm()` (they rendered black before).
+- **Shooting (R4)**: visible bullets. Raycast decides the hit point (`hit.toi`), then engine `shoot(x,y,z,dx,dz,dist,{color,spd,onHit})` (engine-fx.js) flies a glowing tracer + head glow + moving point light to the impact, with muzzle flash and impact sparks; damage is applied in `onHit` when the bullet arrives. `clearFX()` on game end. Player carries NO torch light.
+- **AI**: zombies = notice delay → curved chase (heading lag) → wind-up attack; wander/investigate noise; at night drift to campfire; separation steering. Workers = gather by day (near core), flee toward fire, huddle at night.
+- **Motion feel**: velocities smoothed (`steer`), knockback decays, yaw lerped, procedural lean/bob/roll, fall/topple/sink death animations (`o.fall`).
+- Day = calm/build/gather (few zombies), night = horde (spawn outside fire radius).
+
+## Tunables
+`ENV.cycle/hour` (Env panel), `DAYB`, sun/moon/hemi intensities in `updateEnv`, light preset values `LP`, light energy `range²*.04` in `updateLights` (engine-light.js) · fire radius formula `9+sc*.75`, spawn caps/rates, sense ranges (game-runtime.js) · accel rates in `steer(...)` calls.
+
+## Changelog  (ARCHIVE — STOP READING HERE unless the user asks about history; add ONE short line per round)
+- R28: STUDIO REDESIGN — top-bar workspaces (#wnav: Scene/Assets/Object/Compose/Flow/Environment/Console via EDSH.work), graphite studio theme, project dropdown; universal composition `world-compose.js` (sockets + attachments + socket/kid gizmo shims + composition prefabs + serObjs/deserObjs id-remap) + `panel-compose.js`; capabilities health/damage/movement/resource/storage + tags in `engine-traits.js`; visual Flow editor `panel-flow.js` + runtime `game-flow.js` (FLOWS registry, 19 nodes, assigns to any object, runs in play + export); `editor-undo.js` snapshot undo/redo (Ctrl+Z/Y); hierarchy v2 (multi-select/groups/nested kids/ops bar); inspector v2 (context-aware, tags chips, behaviour assignment); assets panel replaces Build sheet; env + console panels; `BUILD='R28'`, `?v=28`.
+- R27b: AUTOSAVE (save-export.js): IndexedDB slot `main` saved on change (4 s poll, tab hide, pagehide), auto-restored at startup (`autoLoad` in app-main.js), Menu → New clears it.
+- R27: TRAITS ENGINE — `engine-traits.js` (defs, traits, auto-connect walls, compound physics, drag-paint), `world-structures.js` (stone/wood/metal walls + stone/wood towers with procedural PBR textures), `panel-traits.js` (add any trait to any model; "Make this a wall"); gameplay building now uses defs + grid + Style button; turrets are a trait. `?v=27`, `BUILD='R27'`.
+- R26b: Replaced the thin fence-grid wall with a low concertina coil obstacle: thicker 3D helical wire, reinforced hoops, skids/anchors and visible barbs; increased module overlap and aligned the first module to the drag direction.
+- R26: Wall is now a low, flat procedural barbed-wire world object; gameplay drag draws connected segments with normal object persistence and physics. `?v=26`, `BUILD='R26'`.
+- R25: EDITOR SHELL — docks + registered panels (`editor-shell.js`), Hierarchy / Inspector / Material panels (one file each), per-object/per-part material system (`world-materials.js`: presets, PBR, emission, textures, tiling, copy-on-write), name/hide/lock per object, Export strips editor DOM. `?v=25`, `BUILD='R25'`.
+- R1: night fog + sun/moon/shadows, smooth natural AI/motion, invisible bullets, camera follow.
+- R2: project split into flat files + this guide (no logic change).
+- R3: lighting moved INTO the engine (`engine-light.js`): light component on any object, fire/lamp prefabs, Env panel (time/sky/sun/moon/exposure/shadows), real point-light shadows, particles, sRGB+ACES, GPU flames. `game-sky-light.js` DELETED; game only calls engine features. Soldier no-normals black bug fixed. Browser-tested headless (Chromium/SwiftShader): editor day/night, play, save/load.
+
+- R4: removed black-fog darkness (natural dense night instead), removed player torch light, calmer/less saturated ground (no yellow-green glow), visible bullets with light/sparks (`shoot`, `tickFX`, `clearFX` in engine-fx.js).
+
+- R4b: fire shadows short & soft: shadow-casting lights are lifted to >=2.5m (`gatherLights`), point shadow map 512, workers cast no shadow.
+
+- R4c: removed the brown/orange cast at dusk: fog colour is a pure night-navy→day-blue blend (dusk glow stays in the sky dome only), no dusk tint on hemisphere light.
+
+- R4d: reverted the wrong guess: ground texture colours and fire flicker colour are back to the originals.
+
+- R4e: fog near/far now scale with camera distance `cur.d` (zoom-out no longer fills the screen with fog colour).
+
+- R4f: fog = thin haze day+night. Starts just beyond the fire light radius (`fireR*1.4+4` world units around the player, converted to camera distance in `updateEnv`), fades gradually (r2=r1+55), night haze colour `cFogN`. Tune r1/r2 there.
+
+- R5: the cloud/vision mechanic is BACK (`VIS_ON=true`) but thin: partial cover `VIS.mist` (.64 night → .48 day), light mist colour (no black, no dusk tint), slowly drifting noise, active in play day+night (editor clear). Revealed around fire/towers (radius rg*.95, a bit beyond the fire light) and around the player (r=9, no light). Bullets ignore the mist. Scene fog is camera-relative (`cur.d`), never fixed distances. Mist `VIS.mist` = .92 night / .80 day; clear radius fire/tower = rg*1.42, player 13.5; soft wobbly cloud edge (smoothstep r*.12..r + noise, mirrored in `visAt`). Mist noise variation is tiny (no gaps between wisps).
+
+- R5b: removed the R4e/R4f scene-fog changes (camera-relative / thin haze); original far fog restored.
+
+- R5c: camera-relative fog restored (fixed-distance fog turned the screen fog-blue when zooming out); mist cover raised a bit (.78 night, .62 day).
+
+- R5d: cleared area smaller (rg*.68, player 6.5), mist cover higher (.92 night / .80 day).
+
+- R5e: radii back to rg*.95 / 9 (R5d change was a misunderstanding); gaps between mist wisps removed (noise nz .85-1).
+
+- R5f: cloud boundary 1.5x farther from fire/towers/player; edge is a wide soft gradient with slow wobble (round, not sharp).
+
+- R6: brain component + selectable/commandable survivors (strategy), AI no longer tied to type 'zombie'/'worker'.
+
+- R6b: Play no longer fails when every asset is a survivor: player = selected asset, else first neutral asset, else first survivor asset (never an enemy). The other survivors stay AI/commandable.
+
+- R7: NO special player. Every survivor (incl. the former player, flagged `o.surv` at Play) is the same unit in one survivors loop (game-runtime.js): selected/ordered = under command; 5 s after the last order (`w.ctl`) it returns to natural AI. Survivors never flee: they defend in their own style (`brain.style` ranged=shoot / melee=strike; default: imported models ranged, worker melee). Game over = no survivors left. Every survivor clears the mist around itself (`survList`, engine-light). Tapping ground with nothing selected does nothing now.
+
+- R8: ROLES. `roleOf(o)` (game-ai.js): **worker** (type 'worker' or Brain style `worker`) gathers wood, NEVER fights, flees from zombies within ~14 (away vector + pull toward fire/soldiers, speed 5.4); **soldier** (any other survivor, or style ranged/melee) never gathers: guards a post around the fire, fights only enemies within range and a leash (`fireR+16`), returns home after. Ordered units still obey orders. Zombies now spawn by themselves far away (`spawnFar` in game-ai.js: 40-56 units from the base, groups of 1-4, 80% march toward the base via `o.inv`), caps day `7+wave*2`, night `16+wave*3` (max 45). Inspector Brain style has a new `worker` option.
+
+- R9: bullets (units + towers) pass through our own survivors (`noFriend` filter in `castRay`). Selection is persistent: tap a unit = select only it, tap anywhere/tree = it goes there and STAYS selected; tap it again or double-tap empty = unselect; double-tap a unit = select all survivors of the same `type` (soldiers only / workers only). Selected idle soldiers still shoot. Only a worker chops a tapped tree.
+
+- R10: invasion (`ZSPAWN` in game-ai.js: max 100, day cap 22+4*wave, night 45+6*wave, groups of 2-7 every ~1 s, 24 zombies already marching at Play start, marchers speed x1.1). Camera no longer auto-follows units (only follows on keyboard walking). Worker flee: trigger 6 / stop 8 (was 14), 0.25-0.6 s reaction freeze, smoothed heading, speed 4.1, gentle accel — zombies can catch and hurt them. Idle soldiers stand still at their post and face the fire.
+
+- R11: soldiers can shoot/strike in EVERY state (while walking to an order, keyboard, selected, hold, auto) — before, `canFight` was off while ordered. Base leash only in auto mode. Ranged soldiers in auto mode back off (toward the fire) when a zombie gets closer than 3 while shooting; detection range 13.
+
+- R12: soldier auto mode is active: detects zombies up to 22 (ranged) / 14 (melee), leash fireR+24, moves in when target >9 away, backs off when <4, circles the target while shooting (shoots up to 17). With no enemy it returns to its post and stands facing the fire.
+
+- R13: R11-kiting and R12 (chasing/circling, big detection, leash) REVERTED to the original fight values (detect 10.5/7.5, move in only when >7.5 and inside fireR*1.1+5). Soldiers still shoot in every state. Idle behaviour (soldiers and idle workers): `roam()` (game-ai.js) — mostly stand still facing the fire, sometimes stroll very slowly (1.15 u/s, soft accel) to a random spot inside the base zone `ZR=max(5,fireR*.8)` (grows with the base); outside the zone they walk back calmly.
+
+- R14: auto-mode soldiers drop a target when further than `fireR*1.1+8` from the fire and walk back (speed grows with distance, max 3.6); melee soldiers only chase inside `fireR*1.1+5` too, so nobody drifts away from the base. Workers calmer: gather 2.2, night-home 2.6, flee 3.6, ordered move 3.2, softer acceleration.
+
+- R15: two new survivor characters in the asset picker (same soldier GLB + procedural gun, built-in aliases, not saved as buffers; `addWeaponAssets()` in world-assets.js, called from startup in save-export.js): `soldier-ak` (full-auto bursts of 3-6, 30-round mag, 2.3 s reload, dmg .55) and `soldier-colt` (semi-auto pistol, 12-round mag, 1.6 s reload, dmg 1). They are ready-made survivors (`brain.weapon='ak'|'colt'`, style ranged). Weapon table `WPN` + `weaponOf()` in game-weapons.js; per-unit `w.ammo/w.rld`; `bulletHit(o,dx,dz,dmg)` got a damage param (game-motion.js). The old plain `soldier` keeps the single-shot `std` weapon. HUD shows ammo of the first selected unit.
+
+- R16: base = near the fire. Auto soldiers: engage only inside the zone `ZR=max(5,fireR*.8)` (ranged moves in only when `dc<ZR`, melee `<ZR+2`); beyond `ZR+3` they fall back toward the fire while still shooting; targets that would pull them beyond `ZR+10` are dropped. Worker speeds are the `WK` table (gather 1.8, home 2.2, ordered 2.6, flee 3.2, accel 3.2). HUD starts with `BUILD` (R16) to check the running version; local scripts in index.html carry `?v=16` (bump it each round) so browsers/GitHub Pages don't serve stale files. NOTE: a SELECTED unit never returns to auto mode until unselected (tap it again or double-tap empty ground).
+
+- R17: worker flee much calmer: speed 2.4 (history 5.4 -> 4.1 -> 3.6 -> 3.2 -> 2.4), flee acceleration 2 (`WK.facc`, history 10 -> 4.5 -> 3.2 -> 2), heading smoothing `WK.turn` 2.5 (was 4). Bump `?v=` in index.html each round.
+
+- R19/R20: the user DID want weapon choice in the selected soldier's settings. R20 = Inspector > Brain > Style now has `AK (rapid fire, reloads)` and `Colt (pistol, reloads)` (sets `brain.style='ranged'` + `brain.weapon`), works on ANY survivor incl. uploaded models. Asset-picker entries `soldier-ak`/`soldier-colt` stay too. The Brain panel only shows for units: set Role = survivor first.
+
+- R21: UI REDESIGN (no engine/game logic change). Glass dock + sheets, Build grid (tiles + model/prefab pickers), Menu sheet (Save/Load/Export/Colliders + controls help), Env sheet with switches/segments, collapsible inspector (swipe/tap header; starts collapsed while placing so the world stays visible; accordions Transform/Physics/Brain/Light; Brain extras hidden when role=none), quick actions (duplicate/focus/prefab/delete/close), "Placing …" chip with ✕, stepper inputs, big touch sliders with live readouts, light/dark theme, desktop side-docking. New file `ui-panel.js`. Startup message shortened (`'Editor'+physMsg`, help moved to Menu → Controls). `#pb` moved out of `#bar` so Wall/Tower are visible in exported (PLAY_ONLY) games. `BUILD='R21'`, `?v=21`.
+
+- R22: STRUCTURE ONLY (no behaviour change; code lines verified identical to R21 except `BUILD`). Split mixed files into one-system-per-file: engine-light → `engine-env.js` + `engine-light.js` + `engine-fx.js`; vision shader out of engine-core → `engine-vision.js` (+`visAt` from game-motion); inspector/brain/light/env-panel bindings from world-objects & engine-light → `ui-inspector.js`; GLB/assets → `world-assets.js`; physics-play → `physics.js` + `play-mode.js`; game-runtime → + `game-ai.js`, `game-weapons.js`, `game-strategy.js`; save-export → + `app-main.js` (loop+startup, last). New rule 5 (one system = one file). `?v=22`, `BUILD='R22'`.
+
+- R22b: GUIDE ONLY (no code change): FAST START block, new-file decision test (rule 5: new file only for a separate growable system; otherwise extend the existing file), Quick routing as a table with 'also touch' column, changelog marked as archive, removed stale `game-sky-light.js` note.
+
+- R24: panel replaced by right-edge tool rail + on-demand drawer + live value chip (user wanted something creative, not a window; R23b was too tiny). Gizmo mid-size (factor .13). ROTATE rewritten: tangent drag (handle follows the finger along the ring, no plane intersection → no dead zones on edge-on rings), yellow wedge shows the angle turned, 15° tick ruler + thumb dot on the active ring (other rings hidden while dragging). `?v=24`, `BUILD='R24'`.
+- R23b: (superseded by R24).
+- R23: NEW `editor-gizmo.js` (rule 5 test passed: separate growable system): Unity-style gizmo — Move (3 arrows with cone heads + centre = free XZ drag), Rotate (3 rings: yaw / tilt X / tilt Z), Scale (3 axes with cube heads in object-local space + centre cube = uniform), per-axis colours X red / Y green / Z blue, yellow highlight on the active handle, constant on-screen size, touch-friendly screen-space picking, Snap toggle (0.5 move · 15° rotate · 0.05 scale). Inspector redesigned as compact right-docked panel with numeric P/R/S fields + resets. `apply()` now reads `comps.xf`. `?v=23`, `BUILD='R23'`.
+
+## State / TODO ideas
+- R28 browser-verified headless (Chromium/SwiftShader): boot, attach→follow→nested→detach, composition prefab save/instance/modify, capabilities independent, flow gatherer runs (editor sim + play + EXPORTED game), undo/redo incl. delete-restore, play with physics (38 bodies) + stop restore, export = PLAY_ONLY page (editor DOM stripped, top bar hidden, flows included, 0 errors). NOT yet verified on a real phone; the old R27 headless checks (place 5 structures, drag-paint, tower on corner, Colliders view) still worth a manual pass.
+- Flow editor niceties: undo for graph edits, copy/paste nodes, zoom, multi-select; more node types (condition hasTag on SELF, play sound, set variable).
+- Composition: gizmo-scale of a parent should visually scale kids' OFFSETS (currently offsets are in parent-local units — they scale with parent scale automatically, but the kid's own uniform scale does not inherit); "duplicate with children"; re-attach keeps world transform option.
+- Old R27 ideas still open: gate/trap/repair traits, more wallDefs, diagonal connect, per-style tower_metal, spot lights, bloom, sound cues, fuel for the fire, zombie variety, phone perf check.
+- Old R26 construction: gameplay Wall uses a compact 3D concertina coil as a normal world object; drag lays overlapping connected modules. Save/export remain on the existing object pipeline.
+- Possible next: light on moving units in editor, minimap, quests, save-slots.
